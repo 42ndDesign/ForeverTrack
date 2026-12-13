@@ -1,0 +1,35 @@
+name: Check
+
+# Lint and smoke-test the addon. Runs on every push and pull request, and the
+# release workflow calls it first, so a broken build is never uploaded.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Lua 5.1 (the WoW client's version)
+        uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.1"
+
+      - name: Set up LuaRocks
+        uses: leafo/gh-actions-luarocks@v5
+
+      - name: Install luacheck
+        run: luarocks install luacheck
+
+      - name: Lint (syntax errors, unknown globals, unused variables)
+        run: luacheck ForeverTrack.lua tests
+
+      - name: Smoke test against a fake client
+        run: lua tests/run.lua
