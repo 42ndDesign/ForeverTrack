@@ -64,9 +64,10 @@ The repo root is the addon folder. Releases are built by
 GitHub Action builds the zip, creates a GitHub release and, once configured, uploads to CurseForge.
 See [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
-Every push runs [luacheck](https://github.com/lunarmodules/luacheck) and `tests/run.lua`, a smoke test that
-loads the addon against a fake client (`tests/wow.lua`) and plays through login, druid shifts and Hunter's Mark.
-A release tag only packages and uploads if these pass. New WoW API calls need adding to `.luacheckrc`.
+Every push runs the shared checks from [42ndDesign/addon-ci](https://github.com/42ndDesign/addon-ci) (luacheck and
+a smoke test against a fake client, once per class) and `tests/run.lua`, scenario tests that play through login,
+druid shifts and Hunter's Mark against `tests/wow.lua`. A release tag only packages and uploads if these pass.
+New WoW API calls need adding to `.luacheckrc`.
 
 ## License
 
