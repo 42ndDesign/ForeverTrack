@@ -1,5 +1,9 @@
 # ForeverTrack
 
+## v1.3.0
+
+- Druids: shifting into a form now turns on ticked trackings that only exist in that form, such as Track Humanoids in Cat Form. Out of combat only, skipped while stealthed, and it waits for the shift's GCD. If the tracking is already on there's no extra GCD. On by default; turn it off in the options panel or with `/ftrack form`.
+
 ## v1.2.0
 
 - Hunters: casting Hunter's Mark switches your hunter tracking to the target's type (Beast, Humanoid, Undead...). If you already track that type, nothing happens and there's no extra GCD. Turn it off in the options panel or with `/ftrack mark`.

@@ -44,6 +44,7 @@ local DEFAULTS = {
   pausePvP = true,   -- do nothing in battlegrounds and arenas
   markMatch = true,  -- hunters: switch tracking to the Hunter's Mark target's type
   markCombat = false,-- also switch in combat (costs a GCD mid-fight)
+  formEnable = true, -- druids: turn ticked form-only trackings on after a shapeshift
   debug = false,     -- one chat line per match decision
   point = nil,       -- saved reminder position
 }
@@ -56,6 +57,15 @@ local function Debug(msg) if db and db.debug then Print(msg) end end
 local function IsHunter()
   local _, class = UnitClass("player")
   return class == "HUNTER"
+end
+
+local function IsDruid()
+  local _, class = UnitClass("player")
+  return class == "DRUID"
+end
+
+local function Stealthed()
+  return IsStealthed and IsStealthed() and true or false
 end
 
 local function SpellName(id)
@@ -219,7 +229,8 @@ local PASS_TIMEOUT = 30   -- give up on a pass after this many seconds
 
 -- { targets = {[key]=true}, tries = {[key]=n}, lastSpell = time, deadline = time,
 --   report = {[key]=name} (matches to report on when the pass ends),
---   combatOK = true (an in-combat match is allowed to run) }
+--   combatOK = true (an in-combat match is allowed to run),
+--   noStealth = true (a post-shapeshift pass: stop if you go stealthed) }
 local pass
 local UpdateReminder
 local afterCombat = {} -- [key] = name: matches cut off by combat, resumed when it ends
@@ -229,6 +240,7 @@ local function NewPass()
 end
 
 local function PassAllowed()
+  if pass.noStealth and Stealthed() then return false end
   if pass.combatOK then return CanActCombat() end
   return CanAct()
 end
@@ -306,22 +318,48 @@ end
 
 -- Turn on every ticked tracking that is off (or only `onlyKey`). Only what is
 -- off when asked is targeted, so a tracking you switch off mid-pass stays off.
-local function EnableWanted(onlyKey)
+-- shiftTime: set after a shapeshift; the shift counts as the last spell cast.
+local function EnableWanted(onlyKey, shiftTime)
   if not CanAct() then return end
   local list = Entries()
   ApplyDefaults(list)
+  local targets = {}
+  for _, e in ipairs(list) do
+    if db.want[e.key] and not e.active and (not onlyKey or e.key == onlyKey) then
+      targets[#targets + 1] = e.key
+    end
+  end
+  -- Nothing to do after a shift: don't start a pass (it would hide the reminder)
+  if shiftTime and #targets == 0 then return end
   local fresh = not pass
   pass = pass or NewPass()
   pass.deadline = GetTime() + PASS_TIMEOUT
-  for _, e in ipairs(list) do
-    if db.want[e.key] and not e.active and (not onlyKey or e.key == onlyKey) then
-      pass.targets[e.key] = true
-    end
+  for _, key in ipairs(targets) do pass.targets[key] = true end
+  if shiftTime then
+    pass.lastSpell = math.max(pass.lastSpell or 0, shiftTime)
+    if fresh then pass.noStealth = true end
   end
   if fresh then Step() end
 end
 
 local function EnableAllWanted() EnableWanted() end
+
+-- Druids: some trackings only exist in a form (Track Humanoids in Cat Form).
+-- After a shift, turn the ticked ones on, like login and zoning do.
+local lastForm
+local function ShapeshiftChanged()
+  local form = GetShapeshiftForm and GetShapeshiftForm()
+  -- The event also fires without a real change; skip those when we can tell.
+  if GetShapeshiftForm and form == lastForm then return false end
+  lastForm = form
+  return true
+end
+
+local function EnableAfterShift(shiftTime)
+  if not (db.auto and db.formEnable) or not IsDruid() then return end
+  if not CanAct() or Stealthed() then return end
+  EnableWanted(nil, shiftTime)
+end
 
 ---------------------------------------------------------------------------
 -- Hunter's Mark: match hunter tracking to the target's creature type
@@ -573,6 +611,14 @@ local function BuildPanel()
     function(v) db.markCombat = v end)
   panel.markCombat:SetPoint("TOPLEFT", panel.mark, "BOTTOMLEFT", 0, -2)
 
+  -- Druids only (shown in RefreshPanel)
+  panel.form = MakeCheck(panel, "Turn form trackings on when you shift",
+    "Out of combat, after you change form, turn on ticked trackings that only exist "
+    .. "in that form (Track Humanoids in Cat Form). Costs a GCD about 1.5 s after the "
+    .. "shift, only when one is off. Skipped while stealthed. Needs automatic tracking on.",
+    function(v) db.formEnable = v end)
+  panel.form:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 0, -2)
+
   local header = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   header:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 2, -14)
   header:SetText("Keep these on:")
@@ -603,6 +649,10 @@ local function RefreshPanel()
   panel.markCombat:SetShown(hunter)
   panel.markCombat:SetChecked(db.markCombat)
   if hunter then last = panel.markCombat end
+  local druid = IsDruid()
+  panel.form:SetShown(druid)
+  panel.form:SetChecked(db.formEnable)
+  if druid then last = panel.form end
   panel.header:ClearAllPoints()
   panel.header:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 2, -14)
 
@@ -746,8 +796,14 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     if panel:IsVisible() then RefreshPanel() end
     if event == "PLAYER_REGEN_ENABLED" then C_Timer.After(0.5, ResumeAfterCombat) end
   elseif event == "UPDATE_SHAPESHIFT_FORM" then
-    -- e.g. druid Track Humanoids only exists in Cat Form; just refresh the icon
+    -- e.g. druid Track Humanoids only exists in Cat Form
     C_Timer.After(0.5, UpdateReminder)
+    if IsDruid() and ShapeshiftChanged() then
+      -- Give the tracking menu a moment to update; Step() still waits out the
+      -- shift's GCD, counted from the shift itself.
+      local shiftTime = GetTime()
+      C_Timer.After(1, function() EnableAfterShift(shiftTime) end)
+    end
   else
     C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 3 or 1, Refresh)
   end
@@ -821,6 +877,11 @@ SlashCmdList.FOREVERTRACK = function(msg)
     db.markCombat = not db.markCombat
     Print("In-combat switching: " .. (db.markCombat and "ON" or "OFF"))
     return
+  elseif cmd == "form" then
+    db.formEnable = not db.formEnable
+    Print("Form trackings on shapeshift: " .. (db.formEnable and "ON" or "OFF")
+      .. (db.auto and "" or " (auto-enable is off, so nothing happens)"))
+    return
   elseif cmd == "debug" then
     db.debug = not db.debug
     Print("Debug messages: " .. (db.debug and "ON" or "OFF"))
@@ -829,7 +890,7 @@ SlashCmdList.FOREVERTRACK = function(msg)
     -- fall through
   else
     Print("/ftrack (options) | list | toggle <n|name> | on | auto | reminder | pvp"
-      .. " | match [unit] | mark | markcombat | debug")
+      .. " | match [unit] | mark | markcombat | form | debug")
     return
   end
   EnableAllWanted()
