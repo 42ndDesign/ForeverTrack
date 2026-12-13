@@ -2,6 +2,7 @@
 -- and run the main scenarios. Any Lua error in the addon fails the run.
 -- Run from the repo root: lua tests/run.lua
 
+local say = print -- the fake client replaces print to capture the addon's chat
 local W = dofile("tests/wow.lua")
 
 local passed, failed = 0, 0
@@ -9,10 +10,10 @@ local function test(name, fn)
   local ok, err = pcall(fn)
   if ok then
     passed = passed + 1
-    print("ok   " .. name)
+    say("ok   " .. name)
   else
     failed = failed + 1
-    print("FAIL " .. name .. "\n     " .. tostring(err))
+    say("FAIL " .. name .. "\n     " .. tostring(err))
   end
 end
 
@@ -190,5 +191,5 @@ test("every slash command and the options panel run without errors", function()
   end
 end)
 
-print(("\n%d passed, %d failed"):format(passed, failed))
+say(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
