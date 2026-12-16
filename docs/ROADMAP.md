@@ -71,8 +71,10 @@ Reported by other addon authors, not verified by us:
    `PLAYER_ENTERING_WORLD`. If the menu isn't loaded yet, nothing is enabled and no reminder shows.
 4. **Count the player's own casts.** Any player spell should set `pass.lastSpell`, so a tracking cast can't
    land on top of a spell the player just pressed. The event is already registered.
-5. **Delay after resurrection**, configurable (Always Tracking uses 10 s). If check 2 says a tracking cast
-   interrupts eating or drinking, also wait while the player is doing either.
+5. **Delay after resurrection**, as an option: an on/off toggle plus a delay in seconds, in the options panel
+   and as `/ftrack rezdelay [off | seconds]`. Off keeps today's behaviour (about 1 s after you revive).
+   Proposed defaults: off, 10 s when turned on (Always Tracking's value), range 1 to 30 s. Separately, if
+   check 2 says a tracking cast interrupts eating or drinking, wait while the player is doing either.
 6. **Exclusive trackings, found at run time.** If turning one tracking on switches another ticked one off,
    record the pair as exclusive, keep the one ticked most recently, and stop retrying the other. This stops
    the addon fighting itself on a herbalist-miner whether or not check 1 is ever run, and replaces the
