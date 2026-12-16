@@ -890,6 +890,8 @@ local function Toggle(arg)
   if not hit then Print("No tracking matches '" .. arg .. "'. Try /ftrack list.") return end
   SetWant(hit, not db.want[hit.key], list)
   Print(hit.name .. (db.want[hit.key] and " will be kept on." or " is no longer managed."))
+  -- Like ticking it in the panel: turn on this one tracking, nothing else.
+  if db.want[hit.key] then EnableWanted(hit.key) end
 end
 
 SLASH_FOREVERTRACK1 = "/ftrack"

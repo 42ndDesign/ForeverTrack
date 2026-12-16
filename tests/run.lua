@@ -199,7 +199,7 @@ end)
 ---------------------------------------------------------------------------
 test("slash commands other than 'on' don't turn trackings on", function()
   for _, cmd in ipairs { "auto", "auto", "reminder", "reminder", "toggle flight", "toggle flight",
-      "minerals", "minerals", "treasure", "treasure" } do
+      "minerals", "minerals", "treasure" } do
     W.reset { trackings = GATHERING() }
     W.load()
     W.login()
@@ -210,6 +210,18 @@ test("slash commands other than 'on' don't turn trackings on", function()
     W.advance(5)
     eq(W.state.casts, before, "casts after /ftrack " .. cmd)
   end
+end)
+
+test("/ftrack toggle turns on only the tracking it ticks, like the panel", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.tracking("Find Treasure").active = false -- turned off by hand, stays off
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.slash("toggle flight")
+  W.advance(5)
+  eq(W.tracking("Flight Master").active, true, "Flight Master")
+  eq(W.tracking("Find Treasure").active, false, "Find Treasure")
 end)
 
 test("/ftrack on turns missing trackings on", function()

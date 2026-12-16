@@ -2,7 +2,7 @@
 
 ## v1.3.1
 
-- Fixed: `/ftrack auto`, `reminder`, `toggle`, `minerals` and `treasure` also turned on every ticked tracking that was off. Now only `/ftrack on` and the reminder icon do that.
+- Fixed: `/ftrack auto`, `reminder`, `toggle`, `minerals` and `treasure` also turned on every ticked tracking that was off. Now only `/ftrack on` and the reminder icon do that. Ticking a tracking with `toggle`, `minerals` or `treasure` turns on just that one, as the options panel does.
 - Fixed: after a Lua error while turning trackings on, ForeverTrack stopped working, and the reminder stayed hidden until you reloaded. It now reports the error and carries on.
 - Fixed: with **Also switch in combat** on, a Hunter's Mark switch could let other trackings, such as Find Minerals, be turned on in the same fight. Only the Mark's Track spell is switched in combat now.
 - Fixed: after a druid shift, stealth also blocked trackings you had ticked by hand in the meantime. Now it only blocks the form trackings.
