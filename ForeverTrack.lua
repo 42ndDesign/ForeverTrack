@@ -229,24 +229,48 @@ local PASS_TIMEOUT = 30   -- give up on a pass after this many seconds
 
 -- { targets = {[key]=true}, tries = {[key]=n}, lastSpell = time, deadline = time,
 --   report = {[key]=name} (matches to report on when the pass ends),
---   combatOK = true (an in-combat match is allowed to run),
---   noStealth = true (a post-shapeshift pass: stop if you go stealthed) }
+--   combatOK = {[key]=true} (an in-combat match: may be turned on in combat),
+--   noStealth = {[key]=true} (asked for by a shapeshift: skipped while stealthed) }
 local pass
 local UpdateReminder
 local afterCombat = {} -- [key] = name: matches cut off by combat, resumed when it ends
 
 local function NewPass()
-  return { targets = {}, tries = {}, report = {}, deadline = GetTime() + PASS_TIMEOUT }
+  return { targets = {}, tries = {}, report = {}, combatOK = {}, noStealth = {},
+           deadline = GetTime() + PASS_TIMEOUT }
 end
 
-local function PassAllowed()
-  if pass.noStealth and Stealthed() then return false end
-  if pass.combatOK then return CanActCombat() end
-  return CanAct()
+-- A pass well past its deadline has lost its timers (its own steps would have
+-- ended it). Drop it, or no new pass could start and the reminder stays hidden.
+local function DropDeadPass()
+  if pass and GetTime() > pass.deadline + 5 then pass = nil end
 end
+
+-- Start a pass, or join the running one. Returns true if the caller must start stepping.
+local function OpenPass()
+  DropDeadPass()
+  local fresh = not pass
+  pass = pass or NewPass()
+  pass.deadline = GetTime() + PASS_TIMEOUT
+  return fresh
+end
+
+-- Why pass p can't turn this tracking on right now, or nil if it can.
+local function Blocked(p, key)
+  if InPvPInstance() then return "pvp" end
+  if UnitIsDeadOrGhost("player") then return "dead" end
+  if UnitOnTaxi and UnitOnTaxi("player") then return "taxi" end
+  if InCombatLockdown() and not p.combatOK[key] then return "combat" end
+  if p.noStealth[key] and Stealthed() then return "stealth" end
+end
+
+local FAIL_TEXT = {
+  pvp = "PvP pause", dead = "you died", taxi = "flight path", stealth = "stealthed",
+  timeout = "timed out",
+}
 
 -- End the pass and, for matches, say how it went (debug only).
--- why: nil = finished normally, "stopped" = conditions changed, "timeout"
+-- why: nil = finished normally, "stopped" = a target became blocked, "timeout"
 local function FinishPass(why)
   local p = pass
   pass = nil
@@ -255,17 +279,15 @@ local function FinishPass(why)
     for _, e in ipairs(Entries()) do byKey[e.key] = e end
     for key, name in pairs(p.report) do
       local e = byKey[key]
+      local reason = why
+      if why == "stopped" then reason = Blocked(p, key) end
       if e and e.active then
         Debug(name .. ": ON")
-      elseif why == "stopped" and InCombatLockdown() and db.want[key] then
+      elseif reason == "combat" and db.want[key] then
         afterCombat[key] = name
         Debug(name .. ": waiting for combat to end")
-      elseif why == "stopped" then
-        Debug(name .. ": FAILED (died, flight path or PvP pause)")
-      elseif why == "timeout" then
-        Debug(name .. ": FAILED (timed out)")
       else
-        Debug(name .. ": FAILED (game refused the change)")
+        Debug(name .. ": FAILED (" .. (FAIL_TEXT[reason] or "game refused the change") .. ")")
       end
     end
   end
@@ -292,10 +314,24 @@ local function Casting()
   return (c ~= nil) or (ch ~= nil)
 end
 
-local function Step()
-  if not pass then return end
-  if not PassAllowed() then FinishPass("stopped"); return end
+local Step
+
+local function StepBody()
   if GetTime() > pass.deadline then FinishPass("timeout"); return end
+  -- The first target that is still off and allowed right now. A blocked target
+  -- (combat, stealth) is skipped; if only blocked ones are left, the pass stops.
+  local todo, blocked
+  for _, e in ipairs(Entries()) do
+    if pass.targets[e.key] and db.want[e.key] and not e.active
+        and (pass.tries[e.key] or 0) < MAX_TRIES then
+      if Blocked(pass, e.key) then
+        blocked = true
+      elseif not todo then
+        todo = e
+      end
+    end
+  end
+  if not todo then FinishPass(blocked and "stopped" or nil); return end
   -- Wait for whichever is later: the GCD as the game reports it, or GCD_FALLBACK
   -- after the last spell we know of. Right after a cast the game can still report
   -- the GCD as 0, and casting then would eat the spell we were triggered by.
@@ -303,17 +339,22 @@ local function Step()
   if wait > 0 or Casting() then
     C_Timer.After(math.max(wait, STEP) + 0.05, Step); return
   end
-  for _, e in ipairs(Entries()) do
-    if pass.targets[e.key] and db.want[e.key] and not e.active
-        and (pass.tries[e.key] or 0) < MAX_TRIES then
-      pass.tries[e.key] = (pass.tries[e.key] or 0) + 1
-      if e.isSpell then pass.lastSpell = GetTime() end
-      SetTrackingIndex(e.index, true)
-      C_Timer.After(STEP, Step)
-      return
-    end
-  end
-  FinishPass()
+  pass.tries[todo.key] = (pass.tries[todo.key] or 0) + 1
+  if todo.isSpell then pass.lastSpell = GetTime() end
+  SetTrackingIndex(todo.index, true)
+  C_Timer.After(STEP, Step)
+end
+
+-- A Lua error must not leave the pass set: no new pass could start and the
+-- reminder would stay hidden until a reload. Drop the pass and report the error.
+function Step()
+  if not pass then return end
+  local ok, err = pcall(StepBody)
+  if ok then return end
+  pass = nil
+  pcall(UpdateReminder)
+  local handler = geterrorhandler and geterrorhandler()
+  if handler then handler(err) else Print(tostring(err)) end
 end
 
 -- Turn on every ticked tracking that is off (or only `onlyKey`). Only what is
@@ -331,14 +372,17 @@ local function EnableWanted(onlyKey, shiftTime)
   end
   -- Nothing to do after a shift: don't start a pass (it would hide the reminder)
   if shiftTime and #targets == 0 then return end
-  local fresh = not pass
-  pass = pass or NewPass()
-  pass.deadline = GetTime() + PASS_TIMEOUT
-  for _, key in ipairs(targets) do pass.targets[key] = true end
-  if shiftTime then
-    pass.lastSpell = math.max(pass.lastSpell or 0, shiftTime)
-    if fresh then pass.noStealth = true end
+  local fresh = OpenPass()
+  for _, key in ipairs(targets) do
+    -- A shift's targets are skipped while stealthed; any other request lifts that.
+    if not shiftTime then
+      pass.noStealth[key] = nil
+    elseif not pass.targets[key] then
+      pass.noStealth[key] = true
+    end
+    pass.targets[key] = true
   end
+  if shiftTime then pass.lastSpell = math.max(pass.lastSpell or 0, shiftTime) end
   if fresh then Step() end
 end
 
@@ -387,18 +431,18 @@ end
 
 -- Queue one matched Track spell. A newer match replaces an older one still waiting.
 local function QueueMatch(e, list, combatOK)
-  local fresh = not pass
-  pass = pass or NewPass()
-  pass.deadline = GetTime() + PASS_TIMEOUT
+  local fresh = OpenPass()
   -- Treat the triggering spell (Hunter's Mark, or the macro's /cast) as just
   -- cast, so the switch never lands on top of it, whatever order the macro uses.
   pass.lastSpell = GetTime()
-  if combatOK then pass.combatOK = true end
   for _, o in ipairs(list) do
     if o.hunterTrack and o.key ~= e.key then
       pass.targets[o.key] = nil; pass.report[o.key] = nil; afterCombat[o.key] = nil
+      pass.combatOK[o.key] = nil
     end
   end
+  -- Only the matched Track spell may be turned on in combat, not the rest of the pass.
+  pass.combatOK[e.key] = combatOK or nil
   pass.targets[e.key] = true
   pass.tries[e.key] = 0
   pass.report[e.key] = e.name
@@ -442,6 +486,7 @@ local function Match(unit, source)
   if e.active then
     Debug(("%s: %s -> %s already on, no change"):format(label, ctype, e.name)); return
   end
+  DropDeadPass()
   if pass and pass.targets[e.key] then
     -- e.g. a macro with /cast Hunter's Mark + /ftrack match while auto-matching is on
     Debug(("%s: %s -> already switching to %s"):format(label, ctype, e.name)); return
@@ -503,14 +548,15 @@ local function HideReminder() reminder:Hide(); pulse:Stop() end
 
 function UpdateReminder()
   -- pass: still turning trackings on one by one; Step() calls us when done
+  DropDeadPass()
   if not db or not db.reminder or pass or InCombatLockdown() or UnitIsDeadOrGhost("player")
-      or InPvPInstance() then
+      or (UnitOnTaxi and UnitOnTaxi("player")) or InPvPInstance() then
     HideReminder(); return
   end
   local missing = Missing()
   if #missing == 0 then HideReminder(); return end
 
-  if missing[1].texture then reminder.icon:SetTexture(missing[1].texture) end
+  reminder.icon:SetTexture(missing[1].texture or 134400)
   if #missing == 1 then
     reminder.text:SetText(missing[1].name .. " off")
   else
@@ -758,6 +804,8 @@ local function TryRegister(name)
 end
 TryRegister("LEARNED_SPELL_IN_SKILL_LINE") -- modern client
 TryRegister("LEARNED_SPELL_IN_TAB")        -- older clients
+TryRegister("PLAYER_CONTROL_LOST")         -- flight path starts
+TryRegister("PLAYER_CONTROL_GAINED")       -- flight path ends
 if ev.RegisterUnitEvent then
   pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 else
@@ -791,6 +839,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     end
   elseif event == "PLAYER_REGEN_DISABLED" then
     HideReminder()
+  elseif event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED" then
+    -- Hide the reminder on a flight path, show it again on landing. UnitOnTaxi
+    -- may lag the event, so check a moment later. Landing doesn't re-enable.
+    C_Timer.After(0.5, UpdateReminder)
   elseif event == "MINIMAP_UPDATE_TRACKING" or event == "PLAYER_REGEN_ENABLED" then
     UpdateReminder()
     if panel:IsVisible() then RefreshPanel() end
@@ -887,12 +939,12 @@ SlashCmdList.FOREVERTRACK = function(msg)
     Print("Debug messages: " .. (db.debug and "ON" or "OFF"))
     return
   elseif cmd == "on" then
-    -- fall through
+    -- The only command that turns trackings on
+    EnableAllWanted()
   else
     Print("/ftrack (options) | list | toggle <n|name> | on | auto | reminder | pvp"
       .. " | match [unit] | mark | markcombat | form | debug")
     return
   end
-  EnableAllWanted()
   UpdateReminder()
 end

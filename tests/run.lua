@@ -8,6 +8,9 @@ local W = dofile("tests/wow.lua")
 local passed, failed = 0, 0
 local function test(name, fn)
   local ok, err = pcall(fn)
+  -- An error the client would report (in a timer, or through the error handler)
+  -- fails the test too, unless the test expected it and cleared W.errors.
+  if ok and W.errors and #W.errors > 0 then ok, err = false, "Lua error: " .. W.errors[1] end
   if ok then
     passed = passed + 1
     say("ok   " .. name)
@@ -189,6 +192,139 @@ test("every slash command and the options panel run without errors", function()
     assert(W.panel, "options panel was not registered")
     W.panel:GetScript("OnShow")(W.panel)
   end
+end)
+
+---------------------------------------------------------------------------
+-- v1.3.1
+---------------------------------------------------------------------------
+test("slash commands other than 'on' don't turn trackings on", function()
+  for _, cmd in ipairs { "auto", "auto", "reminder", "reminder", "toggle flight", "toggle flight",
+      "minerals", "minerals", "treasure", "treasure" } do
+    W.reset { trackings = GATHERING() }
+    W.load()
+    W.login()
+    W.tracking("Find Treasure").active = false
+    W.fire("MINIMAP_UPDATE_TRACKING")
+    local before = W.state.casts
+    W.slash(cmd)
+    W.advance(5)
+    eq(W.state.casts, before, "casts after /ftrack " .. cmd)
+  end
+end)
+
+test("/ftrack on turns missing trackings on", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.tracking("Find Treasure").active = false
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.slash("on")
+  W.advance(5)
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+end)
+
+test("a Lua error during a pass is reported and doesn't stop later passes", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.state.setErrors = 1
+  W.login()
+  assert(#W.errors > 0, "the error was not reported")
+  W.errors = {}
+  eq(W.reminderShown(), true, "reminder after the error")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after zoning")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after zoning")
+end)
+
+test("a pass whose timers were lost is replaced by the next request", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(3.1) -- first tracking cast, next step pending
+  W.dropTimers()
+  W.advance(40)
+  W.tracking("Find Minerals").active = false
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  eq(W.reminderShown(), true, "reminder while the lost pass is still set")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after zoning")
+end)
+
+test("hunter: an in-combat Mark switch doesn't let gathering trackings cast in combat", function()
+  local list = GATHERING()
+  list[#list + 1] = { name = "Track Beasts", spellID = 1494, hunter = true }
+  W.reset { class = "HUNTER", trackings = list }
+  W.load()
+  ForeverTrackDB.markCombat = true
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(3.1) -- Find Minerals cast, Find Treasure still to come
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.setCombat(true)
+  W.advance(10)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts")
+  eq(W.tracking("Find Treasure").active, nil, "Find Treasure (in combat)")
+  W.setCombat(false)
+end)
+
+test("druid: stealth after a shift doesn't block a tracking ticked by hand", function()
+  druid()
+  W.tracking("Find Treasure").active = false
+  W.shift(CAT)
+  W.advance(1.05) -- the shift's pass has started and waits out the GCD
+  W.tickInPanel("Find Treasure")
+  W.state.stealthed = true
+  W.advance(5)
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+  eq(W.tracking("Track Humanoids").active, nil, "Track Humanoids (stealthed)")
+end)
+
+test("reminder hides on a flight path and comes back on landing, without casting", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.login()
+  eq(W.reminderShown(), true, "reminder before the flight")
+  W.state.taxi = true
+  W.fire("PLAYER_CONTROL_LOST")
+  W.advance(1)
+  eq(W.reminderShown(), false, "reminder on the flight path")
+  W.state.taxi = false
+  W.fire("PLAYER_CONTROL_GAINED")
+  W.advance(5)
+  eq(W.reminderShown(), true, "reminder after landing")
+  eq(W.state.casts, 0, "casts")
+end)
+
+test("reminder icon falls back to the default when the tracking has no icon", function()
+  W.reset { trackings = {
+    { name = "Find Minerals", spellID = 2580, texture = 111 },
+    { name = "Find Treasure", spellID = 2481, noTexture = true },
+  } }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.login()
+  eq(W.reminderTexture(), 111, "icon for Find Minerals")
+  W.tracking("Find Minerals").active = true
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  eq(W.reminderTexture(), 134400, "icon for Find Treasure")
+end)
+
+test("hunter: debug line names the reason a Mark switch failed", function()
+  hunter()
+  ForeverTrackDB.debug = true
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.state.dead = true
+  W.advance(5)
+  W.state.dead = false
+  local found
+  for _, line in ipairs(W.printed) do
+    if line:find("Track Beasts: FAILED (you died)", 1, true) then found = true end
+  end
+  assert(found, "no 'FAILED (you died)' line in: " .. table.concat(W.printed, " | "))
 end)
 
 say(("\n%d passed, %d failed"):format(passed, failed))

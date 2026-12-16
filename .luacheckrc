@@ -2,8 +2,6 @@
 std = "lua51"
 max_line_length = false
 exclude_files = { ".luarocks", "lua_modules", ".lua" }
--- 542: empty if branch. The slash handler uses `elseif cmd == "on" then -- fall through`.
-ignore = { "542" }
 
 -- Globals the addon defines
 globals = {
@@ -24,7 +22,7 @@ read_globals = {
   "InterfaceOptions_AddCategory", "InterfaceOptionsFrame_OpenToCategory",
   "UnitCastingInfo", "UnitChannelInfo", "UnitClass", "UnitCreatureType",
   "UnitExists", "UnitIsDeadOrGhost", "UnitOnTaxi",
-  "issecretvalue", "wipe",
+  "geterrorhandler", "issecretvalue", "wipe",
 }
 
 -- The test harness fakes the client, so it sets those globals.
