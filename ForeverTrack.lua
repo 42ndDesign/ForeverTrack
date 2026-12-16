@@ -197,18 +197,21 @@ local function InPvPInstance()
   return inInstance and (kind == "pvp" or kind == "arena") or false
 end
 
--- Everything CanAct checks except combat; used by in-combat matches.
-local function CanActCombat()
-  if InPvPInstance() then return false end
-  if UnitIsDeadOrGhost("player") then return false end
-  if UnitOnTaxi and UnitOnTaxi("player") then return false end
-  return true
+-- Why no tracking can be turned on right now, or nil if it can.
+-- combatOK: an in-combat match, which may go ahead in combat.
+local function NotNow(combatOK)
+  if InPvPInstance() then return "pvp" end
+  if UnitIsDeadOrGhost("player") then return "dead" end
+  if UnitOnTaxi and UnitOnTaxi("player") then return "taxi" end
+  if InCombatLockdown() and not combatOK then return "combat" end
 end
 
-local function CanAct()
-  if InCombatLockdown() then return false end
-  return CanActCombat()
-end
+local function CanAct() return not NotNow() end
+
+-- Combat and flight paths end with an event, so work they block is kept and
+-- resumed then. Death and the PvP pause end with resurrection or zoning, which
+-- run a full pass anyway.
+local RESUMABLE = { combat = true, taxi = true }
 
 local function Missing()
   local out = {}
@@ -233,7 +236,9 @@ local PASS_TIMEOUT = 30   -- give up on a pass after this many seconds
 --   noStealth = {[key]=true} (asked for by a shapeshift: skipped while stealthed) }
 local pass
 local UpdateReminder
-local afterCombat = {} -- [key] = name: matches cut off by combat, resumed when it ends
+-- Work cut off by combat or a flight path, resumed when it ends:
+local pendingMatch = {}  -- [key] = name: Hunter's Mark matches
+local pendingEnable = {} -- [key] = { noStealth = bool }: everything else
 
 local function NewPass()
   return { targets = {}, tries = {}, report = {}, combatOK = {}, noStealth = {},
@@ -257,10 +262,8 @@ end
 
 -- Why pass p can't turn this tracking on right now, or nil if it can.
 local function Blocked(p, key)
-  if InPvPInstance() then return "pvp" end
-  if UnitIsDeadOrGhost("player") then return "dead" end
-  if UnitOnTaxi and UnitOnTaxi("player") then return "taxi" end
-  if InCombatLockdown() and not p.combatOK[key] then return "combat" end
+  local why = NotNow(p.combatOK[key])
+  if why then return why end
   if p.noStealth[key] and Stealthed() then return "stealth" end
 end
 
@@ -274,6 +277,15 @@ local FAIL_TEXT = {
 local function FinishPass(why)
   local p = pass
   pass = nil
+  -- Keep what combat or a flight path cut off, to resume when it ends.
+  if p and why == "stopped" then
+    for key in pairs(p.targets) do
+      if not p.report[key] and db.want[key] and (p.tries[key] or 0) < MAX_TRIES
+          and RESUMABLE[Blocked(p, key)] then
+        pendingEnable[key] = { noStealth = p.noStealth[key] and true or false }
+      end
+    end
+  end
   if p and next(p.report) then
     local byKey = {}
     for _, e in ipairs(Entries()) do byKey[e.key] = e end
@@ -283,9 +295,9 @@ local function FinishPass(why)
       if why == "stopped" then reason = Blocked(p, key) end
       if e and e.active then
         Debug(name .. ": ON")
-      elseif reason == "combat" and db.want[key] then
-        afterCombat[key] = name
-        Debug(name .. ": waiting for combat to end")
+      elseif RESUMABLE[reason] and db.want[key] then
+        pendingMatch[key] = name
+        Debug(name .. (reason == "combat" and ": waiting for combat to end" or ": waiting to land"))
       else
         Debug(name .. ": FAILED (" .. (FAIL_TEXT[reason] or "game refused the change") .. ")")
       end
@@ -361,7 +373,8 @@ end
 -- off when asked is targeted, so a tracking you switch off mid-pass stays off.
 -- shiftTime: set after a shapeshift; the shift counts as the last spell cast.
 local function EnableWanted(onlyKey, shiftTime)
-  if not CanAct() then return end
+  local why = NotNow()
+  if why and not RESUMABLE[why] then return end
   local list = Entries()
   ApplyDefaults(list)
   local targets = {}
@@ -369,6 +382,16 @@ local function EnableWanted(onlyKey, shiftTime)
     if db.want[e.key] and not e.active and (not onlyKey or e.key == onlyKey) then
       targets[#targets + 1] = e.key
     end
+  end
+  if why then
+    -- In combat or on a flight path: do it when that ends.
+    for _, key in ipairs(targets) do
+      local was = pendingEnable[key]
+      pendingEnable[key] = { noStealth = (shiftTime ~= nil) and (not was or was.noStealth) }
+    end
+    if #targets > 0 then Debug(("%d tracking(s) waiting for %s to end"):format(
+      #targets, why == "combat" and "combat" or "the flight path")) end
+    return
   end
   -- Nothing to do after a shift: don't start a pass (it would hide the reminder)
   if shiftTime and #targets == 0 then return end
@@ -381,6 +404,7 @@ local function EnableWanted(onlyKey, shiftTime)
       pass.noStealth[key] = true
     end
     pass.targets[key] = true
+    pendingEnable[key] = nil
   end
   if shiftTime then pass.lastSpell = math.max(pass.lastSpell or 0, shiftTime) end
   if fresh then Step() end
@@ -437,7 +461,7 @@ local function QueueMatch(e, list, combatOK)
   pass.lastSpell = GetTime()
   for _, o in ipairs(list) do
     if o.hunterTrack and o.key ~= e.key then
-      pass.targets[o.key] = nil; pass.report[o.key] = nil; afterCombat[o.key] = nil
+      pass.targets[o.key] = nil; pass.report[o.key] = nil; pendingMatch[o.key] = nil
       pass.combatOK[o.key] = nil
     end
   end
@@ -446,7 +470,7 @@ local function QueueMatch(e, list, combatOK)
   pass.targets[e.key] = true
   pass.tries[e.key] = 0
   pass.report[e.key] = e.name
-  afterCombat[e.key] = nil
+  pendingMatch[e.key] = nil
   if fresh then Step() end
 end
 
@@ -496,16 +520,49 @@ local function Match(unit, source)
   QueueMatch(e, list, combat or db.markCombat)
 end
 
--- Matches cut off by combat (marked, then pulled before the GCD ended)
-local function ResumeAfterCombat()
-  if not next(afterCombat) or not CanAct() then return end
-  local list = Entries()
-  for _, e in ipairs(list) do
-    if afterCombat[e.key] and db.want[e.key] then
-      if e.active then Debug(e.name .. ": ON") else QueueMatch(e, list, false) end
+-- After combat or a flight path: finish what it cut off or kept from starting
+-- (a login, zoning or resurrection pass, or a Mark match). Anything unticked
+-- meanwhile stays off. While something else still blocks (dead, PvP pause,
+-- another fight), the work stays pending.
+local LANDING_TRIES = 5 -- UnitOnTaxi can still read true for a moment after landing
+
+local function Resume(tries)
+  tries = tries or 0
+  if NotNow() == "taxi" and tries < LANDING_TRIES then
+    C_Timer.After(1, function() Resume(tries + 1) end)
+  elseif (next(pendingMatch) or next(pendingEnable)) and CanAct() then
+    local list = Entries()
+    for _, e in ipairs(list) do
+      if pendingMatch[e.key] and db.want[e.key] then
+        if e.active then Debug(e.name .. ": ON") else QueueMatch(e, list, false) end
+      end
     end
+    wipe(pendingMatch)
+    local resume = pendingEnable
+    pendingEnable = {}
+    local fresh
+    for _, e in ipairs(list) do
+      local r = resume[e.key]
+      if r and db.want[e.key] and not e.active and not (pass and pass.targets[e.key]) then
+        if fresh == nil then fresh = OpenPass() end
+        pass.targets[e.key] = true
+        pass.noStealth[e.key] = r.noStealth or nil
+      end
+    end
+    if fresh then Debug("Resuming tracking"); Step() end
   end
-  wipe(afterCombat)
+  UpdateReminder()
+end
+
+local function HasPending() return next(pendingMatch) ~= nil or next(pendingEnable) ~= nil end
+
+-- A pending tracking that is on now is done: drop it, so switching it off by
+-- hand later isn't undone at the end of the next fight.
+local function PrunePending()
+  if not next(pendingEnable) then return end
+  for _, e in ipairs(Entries()) do
+    if e.active then pendingEnable[e.key] = nil end
+  end
 end
 
 local markName
@@ -839,14 +896,19 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     end
   elseif event == "PLAYER_REGEN_DISABLED" then
     HideReminder()
-  elseif event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED" then
-    -- Hide the reminder on a flight path, show it again on landing. UnitOnTaxi
-    -- may lag the event, so check a moment later. Landing doesn't re-enable.
+  elseif event == "PLAYER_CONTROL_LOST" then
+    -- Hide the reminder on a flight path. UnitOnTaxi may lag the event, so check a moment later.
     C_Timer.After(0.5, UpdateReminder)
+  elseif event == "PLAYER_CONTROL_GAINED" then
+    -- Landed (or a stun ended): finish what the flight path cut off, then show the reminder.
+    C_Timer.After(0.5, function() Resume() end)
   elseif event == "MINIMAP_UPDATE_TRACKING" or event == "PLAYER_REGEN_ENABLED" then
-    UpdateReminder()
+    if event == "MINIMAP_UPDATE_TRACKING" then PrunePending() end
+    -- After combat, with work pending, Resume shows the reminder if it's still needed;
+    -- showing it now would flash it for half a second.
+    if not (event == "PLAYER_REGEN_ENABLED" and HasPending()) then UpdateReminder() end
     if panel:IsVisible() then RefreshPanel() end
-    if event == "PLAYER_REGEN_ENABLED" then C_Timer.After(0.5, ResumeAfterCombat) end
+    if event == "PLAYER_REGEN_ENABLED" then C_Timer.After(0.5, function() Resume() end) end
   elseif event == "UPDATE_SHAPESHIFT_FORM" then
     -- e.g. druid Track Humanoids only exists in Cat Form
     C_Timer.After(0.5, UpdateReminder)

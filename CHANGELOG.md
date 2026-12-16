@@ -1,5 +1,13 @@
 # ForeverTrack
 
+## v1.4.0
+
+- Trackings no longer stay off when you zone, log in or come back to life in the middle of a fight or on a flight path. ForeverTrack now waits, then turns them on when the fight ends or you land. Before, it gave up, and they stayed off until the next zone change.
+- The same goes for a fight or flight path that starts while trackings are being turned on, one GCD at a time: the rest come on afterwards.
+- `/ftrack on`, the options panel and `/ftrack toggle` used in combat now turn the tracking on when the fight ends, instead of doing nothing.
+- Hunters: a Hunter's Mark switch cut off by a flight path now happens when you land, as it already did after combat.
+- A tracking you untick, or turn off yourself, in the meantime stays off.
+
 ## v1.3.1
 
 - Fixed: `/ftrack auto`, `reminder`, `toggle`, `minerals` and `treasure` also turned on every ticked tracking that was off. Now only `/ftrack on` and the reminder icon do that. Ticking a tracking with `toggle`, `minerals` or `treasure` turns on just that one, as the options panel does.

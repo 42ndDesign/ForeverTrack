@@ -339,5 +339,164 @@ test("hunter: debug line names the reason a Mark switch failed", function()
   assert(found, "no 'FAILED (you died)' line in: " .. table.concat(W.printed, " | "))
 end)
 
+---------------------------------------------------------------------------
+-- v1.4: resume after combat and flight paths
+---------------------------------------------------------------------------
+test("zoning in combat: trackings come on when the fight ends", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.setCombat(true)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.state.casts, 0, "casts in combat")
+  W.setCombat(false)
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+  eq(W.state.failedCasts, 0, "casts refused by the GCD")
+end)
+
+test("a login pass cut off by combat finishes when the fight ends", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(3.1) -- Find Minerals cast, Find Treasure still to come
+  W.setCombat(true)
+  W.advance(10)
+  eq(W.tracking("Find Treasure").active, nil, "Find Treasure (in combat)")
+  W.setCombat(false)
+  W.advance(10)
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after combat")
+end)
+
+test("the reminder doesn't flash between the end of combat and the resumed pass", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.setCombat(true)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  W.setCombat(false)
+  eq(W.reminderShown(), false, "reminder right after combat")
+  W.advance(10)
+  eq(W.reminderShown(), false, "reminder once everything is on")
+end)
+
+test("zoning on a flight path: trackings come on after landing", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.state.taxi = true
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.state.casts, 0, "casts on the flight path")
+  W.state.taxi = false
+  W.fire("PLAYER_CONTROL_GAINED")
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after landing")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after landing")
+end)
+
+test("a tracking unticked during the fight stays off afterwards", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.setCombat(true)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  W.slash("toggle treasure") -- untick
+  W.setCombat(false)
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals")
+  eq(W.tracking("Find Treasure").active, nil, "Find Treasure (unticked)")
+end)
+
+test("nothing resumes while dead; resurrection turns trackings on", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.setCombat(true)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  W.state.dead = true
+  W.setCombat(false)
+  W.advance(10)
+  eq(W.state.casts, 0, "casts while dead")
+  W.state.dead = false
+  W.fire("PLAYER_ALIVE")
+  W.advance(10)
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after resurrection")
+end)
+
+test("a tracking turned off by hand after a resurrection stays off after the next fight", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.setCombat(true)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  W.tracking("Find Treasure").active = true -- by hand, mid-fight
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.state.dead = true
+  W.setCombat(false)
+  W.advance(5)
+  W.state.dead = false
+  W.fire("PLAYER_ALIVE")
+  W.advance(10)
+  W.tracking("Find Treasure").active = false -- by hand
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.setCombat(true)
+  W.setCombat(false)
+  W.advance(10)
+  eq(W.tracking("Find Treasure").active, false, "Find Treasure")
+end)
+
+test("landing: trackings come on even if the game still reports the flight for a moment", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.state.taxi = true
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  W.fire("PLAYER_CONTROL_GAINED")
+  W.advance(0.6) -- still reads as on a flight path
+  W.state.taxi = false
+  W.advance(10)
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after landing")
+end)
+
+test("auto off: zoning in combat turns nothing on afterwards", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.setCombat(true)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  W.setCombat(false)
+  W.advance(10)
+  eq(W.state.casts, 0, "casts")
+  eq(W.reminderShown(), true, "reminder")
+end)
+
+test("hunter: a Mark switch cut off by combat happens when the fight ends", function()
+  hunter()
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.setCombat(true)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, nil, "Track Beasts (in combat)")
+  W.setCombat(false)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts after combat")
+end)
+
+test("hunter: a Mark switch cut off by a flight path happens on landing", function()
+  hunter()
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.state.taxi = true
+  W.fire("PLAYER_CONTROL_LOST")
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, nil, "Track Beasts (flying)")
+  W.state.taxi = false
+  W.fire("PLAYER_CONTROL_GAINED")
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts after landing")
+end)
+
 say(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
