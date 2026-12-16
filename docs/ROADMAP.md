@@ -54,16 +54,18 @@ Bug fixes from the audit, each covered by a scenario test.
   deadline has lost its timers and is dropped too.
 - `combatOK` and `noStealth` are per tracking, so an in-combat Mark switch no longer lets the rest of the
   pass cast in combat.
-- The reminder hides on a flight path (`PLAYER_CONTROL_LOST` / `GAINED`). Landing doesn't re-enable; that is
-  v1.4 item 1.
+- The reminder hides on a flight path (`PLAYER_CONTROL_LOST` / `GAINED`). Landing doesn't re-enable; v1.4.0
+  added that.
 - The reminder icon falls back to the default, and debug lines give the real reason a Mark switch failed.
 
 ## v1.4: reliability
 
-1. **Resume after combat.** Only Hunter's Mark matches resume today (`afterCombat`). A login, zone or
-   resurrection pass cut off by combat is dropped, and so is one that never started because the player was in
-   combat or on a flight path. Keep a pending flag and retry on `PLAYER_REGEN_ENABLED` and on landing
-   (`PLAYER_CONTROL_GAINED`).
+Each item ships on its own, as it's finished.
+
+1. ~~**Resume after combat.**~~ Done in v1.4.0. Trackings a pass couldn't turn on because of combat or a
+   flight path, or that a pass never started for, are kept in `pendingEnable` (Mark matches in
+   `pendingMatch`) and turned on at `PLAYER_REGEN_ENABLED` and on landing (`PLAYER_CONTROL_GAINED`), if still
+   ticked and off. Death and the PvP pause aren't kept: resurrection and zoning run a full pass.
 2. **Druids who shift in combat** never get their form tracking when the fight ends. Use the same pending flag.
 3. **Retry when the tracking menu is empty at login.** `Refresh` runs once, 3 s after
    `PLAYER_ENTERING_WORLD`. If the menu isn't loaded yet, nothing is enabled and no reminder shows.

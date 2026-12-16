@@ -15,7 +15,7 @@ after a loading screen. ForeverTrack keeps the trackings you choose switched on.
 ## What it does
 
 - ⛏️ **Every tracking in the menu.** Find Minerals, Herbs, Treasure and Fish, hunter tracks (Beasts, Humanoids, Undead, Hidden, Elementals, Demons, Giants, Dragonkin), Sense Undead/Demons, and town trackers.
-- 🔁 **Turns them back on** at login, after zoning and after you die.
+- 🔁 **Turns them back on** at login, after zoning and after you die. In combat or on a flight path, it waits until the fight ends or you land.
 - ✅ **Pick what's managed** with a checkbox per tracking. Gathering is on by default; class and town trackers are off until you tick them.
 - ✋ **Respects your choice.** Turn a tracking off yourself and it stays off.
 - 🔔 **Reminder icon** when a ticked tracking is off. Only out of combat. Hover to see which, click to fix, Shift-drag to move.
