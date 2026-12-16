@@ -44,21 +44,19 @@ Reported by other addon authors, not verified by us:
 - **Druid forms: auto-enable on shift.** `formEnable` / `/ftrack form`, default on. No druid tester. Watch
   for reports of a swallowed shift, casts while stealthed, or Lua errors on shapeshift.
 
-## v1.3.1: bug fixes
+## Shipped in v1.3.1 (2026-12-15, not yet tested in game)
 
-1. **Slash commands cast trackings.** `/ftrack auto`, `reminder`, `toggle`, `minerals` and `treasure` fall
-   through to `EnableAllWanted()` at the end of the slash handler. Turning auto-enable off casts everything
-   that is missing. Only `/ftrack on` should do that.
-2. **A Lua error in `Step` wedges the addon until reload.** `pass` stays set, so no new pass starts and
-   `UpdateReminder` keeps the icon hidden. Wrap the step body in `pcall`, and discard a pass that is past its
-   deadline when a new request arrives.
-3. **In-combat permission leaks across the pass.** `combatOK` and `noStealth` are set on the whole pass. With
-   in-combat Mark switching on, a Mark cast during a login pass lets gathering trackings cast in combat too.
-   Make both flags per tracking.
-4. **Reminder on a flight path.** `UpdateReminder` doesn't check `UnitOnTaxi`, so the icon shows and clicking
-   it does nothing.
-5. **Small ones.** The reminder keeps the previous icon when the missing tracking has no texture. The debug
-   line for a pass stopped by stealth says "died, flight path or PvP pause".
+Bug fixes from the audit, each covered by a scenario test.
+
+- Only `/ftrack on` turns every missing tracking on. `toggle`, `minerals` and `treasure` turn on just the
+  tracking they tick, as the options panel does. `auto` and `reminder` turn nothing on.
+- A Lua error in a step drops the pass and goes to the error handler. A pass more than 5 s past its
+  deadline has lost its timers and is dropped too.
+- `combatOK` and `noStealth` are per tracking, so an in-combat Mark switch no longer lets the rest of the
+  pass cast in combat.
+- The reminder hides on a flight path (`PLAYER_CONTROL_LOST` / `GAINED`). Landing doesn't re-enable; that is
+  v1.4 item 1.
+- The reminder icon falls back to the default, and debug lines give the real reason a Mark switch failed.
 
 ## v1.4: reliability
 
@@ -79,8 +77,8 @@ Reported by other addon authors, not verified by us:
    record the pair as exclusive, keep the one ticked most recently, and stop retrying the other. This stops
    the addon fighting itself on a herbalist-miner whether or not check 1 is ever run, and replaces the
    hard-coded hunter radio group with the same mechanism.
-7. **Scenario tests** for the above: combat interruption, flight path, PvP pause, death, reminder visibility,
-   exclusive pairs, and the slash fall-through from v1.3.1.
+7. **Scenario tests** for the above: combat interruption, flight path, PvP pause, death, reminder visibility
+   and exclusive pairs.
 
 ## v1.5: polish
 
