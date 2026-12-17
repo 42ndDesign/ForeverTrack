@@ -20,7 +20,7 @@ a loading screen. ForeverTrack turns them back on for you.
 - Respects your choice: if you turn a tracking off yourself, it stays off.
 - Pulsing reminder icon (out of combat only) when a ticked tracking is off. Hover to see which, click to fix, Shift-drag to move.
 - **Hunters:** casting Hunter's Mark switches your tracking to the target's type (Beast, Humanoid, ...). No extra GCD if it's already on. Also works from a macro with `/ftrack match`, and in combat if you turn that on.
-- **Druids:** shifting into a form turns on ticked trackings that only exist there (Track Humanoids in Cat Form), out of combat and not while stealthed. Costs a GCD only when one is off; turn it off with `/ftrack form`.
+- **Druids:** shifting into a form turns on ticked trackings that only exist there (Track Humanoids in Cat Form), not while stealthed. Shift in combat and it happens when the fight ends. Costs a GCD only when one is off; turn it off with `/ftrack form`.
 - Never acts in combat, unless you turn on in-combat Hunter's Mark switching. Works within Forever's addon restrictions.
 - Only shows trackings your character actually has. Settings are saved per character.
 
@@ -51,7 +51,7 @@ a loading screen. ForeverTrack turns them back on for you.
 
 Some class trackings only exist in a form (Druid Track Humanoids needs Cat Form). They appear in the list
 when available, and the reminder only shows them when you're in that form. Druids get them turned on
-automatically when they shift (out of combat, not while stealthed).
+automatically when they shift (not while stealthed; after the fight if you shift in combat).
 
 ## Prefer an aura?
 

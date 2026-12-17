@@ -66,7 +66,9 @@ Each item ships on its own, as it's finished.
    flight path, or that a pass never started for, are kept in `pendingEnable` (Mark matches in
    `pendingMatch`) and turned on at `PLAYER_REGEN_ENABLED` and on landing (`PLAYER_CONTROL_GAINED`), if still
    ticked and off. Death and the PvP pause aren't kept: resurrection and zoning run a full pass.
-2. **Druids who shift in combat** never get their form tracking when the fight ends. Use the same pending flag.
+2. ~~**Druids who shift in combat**~~ Done in v1.4.1. A shift in combat goes through `EnableWanted`, which keeps
+   the trackings pending (with the stealth guard) for the end of the fight. Only trackings in the menu then,
+   so in the form you're in, are turned on.
 3. **Retry when the tracking menu is empty at login.** `Refresh` runs once, 3 s after
    `PLAYER_ENTERING_WORLD`. If the menu isn't loaded yet, nothing is enabled and no reminder shows.
 4. **Count the player's own casts.** Any player spell should set `pass.lastSpell`, so a tracking cast can't

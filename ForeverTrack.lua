@@ -425,7 +425,9 @@ end
 
 local function EnableAfterShift(shiftTime)
   if not (db.auto and db.formEnable) or not IsDruid() then return end
-  if not CanAct() or Stealthed() then return end
+  if Stealthed() then return end
+  -- In combat, EnableWanted keeps the form trackings pending, still skipped while
+  -- stealthed, and they come on when the fight ends if you're in that form then.
   EnableWanted(nil, shiftTime)
 end
 
@@ -716,9 +718,10 @@ local function BuildPanel()
 
   -- Druids only (shown in RefreshPanel)
   panel.form = MakeCheck(panel, "Turn form trackings on when you shift",
-    "Out of combat, after you change form, turn on ticked trackings that only exist "
-    .. "in that form (Track Humanoids in Cat Form). Costs a GCD about 1.5 s after the "
-    .. "shift, only when one is off. Skipped while stealthed. Needs automatic tracking on.",
+    "After you change form, turn on ticked trackings that only exist in that form "
+    .. "(Track Humanoids in Cat Form). Costs a GCD about 1.5 s after the shift, only when "
+    .. "one is off. In combat, it waits for the fight to end. Skipped while stealthed. "
+    .. "Needs automatic tracking on.",
     function(v) db.formEnable = v end)
   panel.form:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 0, -2)
 
