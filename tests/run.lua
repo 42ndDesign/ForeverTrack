@@ -498,5 +498,72 @@ test("hunter: a Mark switch cut off by a flight path happens on landing", functi
   eq(W.tracking("Track Beasts").active, true, "Track Beasts after landing")
 end)
 
+---------------------------------------------------------------------------
+-- v1.4: druids who shift in combat
+---------------------------------------------------------------------------
+test("druid: shifting to Cat Form in combat turns Track Humanoids on when the fight ends", function()
+  druid()
+  local before = W.state.casts
+  W.setCombat(true)
+  W.shift(CAT)
+  W.advance(5)
+  eq(W.state.casts, before, "casts in combat")
+  W.setCombat(false)
+  W.advance(5)
+  eq(W.tracking("Track Humanoids").active, true, "Track Humanoids after combat")
+  eq(W.state.failedCasts, 0, "casts refused by the GCD")
+end)
+
+test("druid: back in caster form when the fight ends, nothing is cast", function()
+  druid()
+  local before = W.state.casts
+  W.setCombat(true)
+  W.shift(CAT)
+  W.advance(5)
+  W.shift(0)
+  W.advance(5)
+  W.setCombat(false)
+  W.advance(5)
+  eq(W.state.casts, before, "casts")
+  eq(W.tracking("Track Humanoids").active, nil, "Track Humanoids")
+end)
+
+test("druid: shifted in combat, back in Cat Form at the end: Track Humanoids comes on", function()
+  druid()
+  W.setCombat(true)
+  W.shift(CAT)
+  W.advance(2)
+  W.shift(0)
+  W.advance(2)
+  W.shift(CAT)
+  W.advance(2)
+  W.setCombat(false)
+  W.advance(5)
+  eq(W.tracking("Track Humanoids").active, true, "Track Humanoids")
+end)
+
+test("druid: stealthed when the fight ends, the form tracking isn't cast", function()
+  druid()
+  W.setCombat(true)
+  W.shift(CAT)
+  W.advance(5)
+  W.state.stealthed = true
+  W.setCombat(false)
+  W.advance(5)
+  eq(W.tracking("Track Humanoids").active, nil, "Track Humanoids (stealthed)")
+end)
+
+test("druid: with the form option off, a shift in combat turns nothing on later", function()
+  druid()
+  ForeverTrackDB.formEnable = false
+  local before = W.state.casts
+  W.setCombat(true)
+  W.shift(CAT)
+  W.advance(5)
+  W.setCombat(false)
+  W.advance(5)
+  eq(W.state.casts, before, "casts")
+end)
+
 say(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

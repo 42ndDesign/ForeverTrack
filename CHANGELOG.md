@@ -1,5 +1,9 @@
 # ForeverTrack
 
+## v1.4.1
+
+- Druids: shifting into a form in combat now turns on that form's ticked trackings when the fight ends, such as Track Humanoids in Cat Form. Before, they stayed off until your next shift out of combat. It only happens if you're still in that form when the fight ends, and not while you're stealthed.
+
 ## v1.4.0
 
 - Trackings no longer stay off when you zone, log in or come back to life in the middle of a fight or on a flight path. ForeverTrack now waits, then turns them on when the fight ends or you land. Before, it gave up, and they stayed off until the next zone change.
