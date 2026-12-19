@@ -828,8 +828,33 @@ end
 ---------------------------------------------------------------------------
 -- Auto re-enable only on "tracking got reset" moments (login, zoning, death).
 -- If you switch one off by hand mid-session, it stays off and the reminder shows.
-local function Refresh()
+-- At login the tracking menu can still be empty when Refresh runs. Then try again
+-- every MENU_RETRY_DELAY seconds, or as soon as the menu reports a change, until
+-- it has entries. One chain at a time, so the login burst of events can't stack them.
+local MENU_RETRY_DELAY = 2
+local MENU_RETRIES = 15   -- about 30 s; a character with no trackings at all stops here
+local menuTries           -- set while waiting for the menu to fill
+
+local Refresh
+local function RetryRefresh()
+  if menuTries then Refresh(true) end -- nil: the menu filled in the meantime
+end
+
+function Refresh(retry)
   local list = Entries()
+  if #list == 0 then
+    if menuTries and not retry then return end -- already waiting
+    if not menuTries then Debug("Tracking menu is empty, waiting for it to load") end
+    menuTries = (menuTries or 0) + 1
+    if menuTries > MENU_RETRIES then
+      menuTries = nil
+      Debug("Tracking menu still empty, giving up until the next zone change")
+      return
+    end
+    C_Timer.After(MENU_RETRY_DELAY, RetryRefresh)
+    return
+  end
+  menuTries = nil
   ApplyDefaults(list)
   MigrateHunterGroup(list)
   if db.auto then EnableAllWanted() end
@@ -906,7 +931,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     -- Landed (or a stun ended): finish what the flight path cut off, then show the reminder.
     C_Timer.After(0.5, function() Resume() end)
   elseif event == "MINIMAP_UPDATE_TRACKING" or event == "PLAYER_REGEN_ENABLED" then
-    if event == "MINIMAP_UPDATE_TRACKING" then PrunePending() end
+    if event == "MINIMAP_UPDATE_TRACKING" then
+      PrunePending()
+      -- The menu loaded while Refresh was waiting for it: run it now.
+      if menuTries and NumTrackingTypes() > 0 then Refresh() end
+    end
     -- After combat, with work pending, Resume shows the reminder if it's still needed;
     -- showing it now would flash it for half a second.
     if not (event == "PLAYER_REGEN_ENABLED" and HasPending()) then UpdateReminder() end
@@ -922,7 +951,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
       C_Timer.After(1, function() EnableAfterShift(shiftTime) end)
     end
   else
-    C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 3 or 1, Refresh)
+    C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 3 or 1, function() Refresh() end)
   end
 end)
 

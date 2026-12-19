@@ -37,6 +37,7 @@ end
 
 -- Lose every pending timer, as if a callback chain had died.
 function W.dropTimers() timers = {} end
+function W.pendingTimers() return #timers end
 
 ---------------------------------------------------------------------------
 -- Frames
@@ -102,6 +103,7 @@ function W.reset(opts)
     casts = 0,        -- SetTracking calls that started a spell
     failedCasts = 0,  -- SetTracking calls made during the GCD (the game refuses them)
     target = nil,     -- { type = "Beast" }
+    menuEmpty = opts.menuEmpty or false, -- the tracking menu hasn't loaded yet
   }
   W.state = S
   W.printed = {}
@@ -110,6 +112,7 @@ end
 
 local function visible()
   local out = {}
+  if S.menuEmpty then return out end
   for _, t in ipairs(S.trackings) do
     if not t.form or t.form == S.form then out[#out + 1] = t end
   end
