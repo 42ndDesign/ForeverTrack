@@ -565,5 +565,62 @@ test("druid: with the form option off, a shift in combat turns nothing on later"
   eq(W.state.casts, before, "casts")
 end)
 
+---------------------------------------------------------------------------
+-- v1.4: tracking menu empty at login
+---------------------------------------------------------------------------
+test("menu empty at login: trackings come on once it loads", function()
+  W.reset { trackings = GATHERING(), menuEmpty = true }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(6)
+  eq(W.state.casts, 0, "casts with an empty menu")
+  W.state.menuEmpty = false -- loads quietly, without an event
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+end)
+
+test("menu empty at login: its update event turns trackings on right away", function()
+  W.reset { trackings = GATHERING(), menuEmpty = true }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(3.5)
+  W.state.menuEmpty = false
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.advance(0.1)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals")
+end)
+
+test("menu empty at login, auto off: the reminder shows once it loads", function()
+  W.reset { trackings = GATHERING(), menuEmpty = true }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(6)
+  W.state.menuEmpty = false
+  W.advance(5)
+  eq(W.reminderShown(), true, "reminder")
+  eq(W.state.casts, 0, "casts")
+end)
+
+test("menu that never loads: the retries stop", function()
+  W.reset { trackings = GATHERING(), menuEmpty = true }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(120)
+  eq(W.pendingTimers(), 0, "timers still pending")
+end)
+
+test("the login burst of events starts only one retry chain", function()
+  W.reset { trackings = GATHERING(), menuEmpty = true }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.fire("SKILL_LINES_CHANGED")
+  W.fire("PLAYER_ALIVE")
+  W.advance(4)
+  eq(W.pendingTimers(), 1, "timers pending")
+end)
+
 say(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

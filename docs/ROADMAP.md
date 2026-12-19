@@ -69,8 +69,9 @@ Each item ships on its own, as it's finished.
 2. ~~**Druids who shift in combat**~~ Done in v1.4.1. A shift in combat goes through `EnableWanted`, which keeps
    the trackings pending (with the stealth guard) for the end of the fight. Only trackings in the menu then,
    so in the form you're in, are turned on.
-3. **Retry when the tracking menu is empty at login.** `Refresh` runs once, 3 s after
-   `PLAYER_ENTERING_WORLD`. If the menu isn't loaded yet, nothing is enabled and no reminder shows.
+3. ~~**Retry when the tracking menu is empty at login.**~~ Done in v1.4.2. When `Refresh` finds the menu
+   empty, it retries every 2 s for about 30 s, or at once on `MINIMAP_UPDATE_TRACKING` once the menu has
+   entries. One retry chain at a time.
 4. **Count the player's own casts.** Any player spell should set `pass.lastSpell`, so a tracking cast can't
    land on top of a spell the player just pressed. The event is already registered.
 5. **Delay after resurrection**, as an option: an on/off toggle plus a delay in seconds, in the options panel

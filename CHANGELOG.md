@@ -1,5 +1,9 @@
 # ForeverTrack
 
+## v1.4.2
+
+- Fixed: if the minimap tracking menu hadn't loaded yet when you logged in, ForeverTrack turned nothing on and showed no reminder until your next zone change. It now waits for the menu, for up to about 30 seconds.
+
 ## v1.4.1
 
 - Druids: shifting into a form in combat now turns on that form's ticked trackings when the fight ends, such as Track Humanoids in Cat Form. Before, they stayed off until your next shift out of combat. It only happens if you're still in that form when the fight ends, and not while you're stealthed.
