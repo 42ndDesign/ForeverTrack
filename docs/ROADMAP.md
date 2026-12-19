@@ -72,8 +72,9 @@ Each item ships on its own, as it's finished.
 3. ~~**Retry when the tracking menu is empty at login.**~~ Done in v1.4.2. When `Refresh` finds the menu
    empty, it retries every 2 s for about 30 s, or at once on `MINIMAP_UPDATE_TRACKING` once the menu has
    entries. One retry chain at a time.
-4. **Count the player's own casts.** Any player spell should set `pass.lastSpell`, so a tracking cast can't
-   land on top of a spell the player just pressed. The event is already registered.
+4. ~~**Count the player's own casts.**~~ Done in v1.4.3. Every player `UNIT_SPELLCAST_SUCCEEDED` sets
+   `lastCast`, and a tracking cast waits `GCD_FALLBACK` after it. Auto Shot and wand Shoot are skipped: they
+   report a cast on every shot but don't trigger the GCD.
 5. **Delay after resurrection**, as an option: an on/off toggle plus a delay in seconds, in the options panel
    and as `/ftrack rezdelay [off | seconds]`. Off keeps today's behaviour (about 1 s after you revive).
    Proposed defaults: off, 10 s when turned on (Always Tracking's value), range 1 to 30 s. Separately, if
@@ -130,8 +131,8 @@ only if check 1, or v1.4 item 6 in the field, shows the two can't be on together
 
 The addon has no `OnUpdate` and is idle most of the time, so these are small. Fold them into v1.4.
 
-- Register `UNIT_SPELLCAST_SUCCEEDED` only for hunters and `UPDATE_SHAPESHIFT_FORM` only for druids. Today
-  every stance change on any class allocates a timer.
+- Register `UPDATE_SHAPESHIFT_FORM` only for druids. Today every stance change on any class allocates a
+  timer. (`UNIT_SPELLCAST_SUCCEEDED` stays registered for every class: v1.4.3 counts every player cast.)
 - Debounce `Refresh`. The login burst of events schedules it many times, and each run rebuilds and sorts the
   tracking list three times.
 - Cache the player's class, and cache the Hunter's Mark spell-name lookup, which runs on every Auto Shot.

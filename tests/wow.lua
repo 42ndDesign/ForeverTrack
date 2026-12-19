@@ -38,6 +38,7 @@ end
 -- Lose every pending timer, as if a callback chain had died.
 function W.dropTimers() timers = {} end
 function W.pendingTimers() return #timers end
+function W.now() return now end
 
 ---------------------------------------------------------------------------
 -- Frames
@@ -138,7 +139,9 @@ end
 
 -- Player casts a spell: starts the GCD. `reportedGCD0` mimics Forever's quirk
 -- where the GCD still reads 0 inside UNIT_SPELLCAST_SUCCEEDED.
-function W.cast(spellID)
+-- hideGCD: seconds after the cast during which the GCD still reads 0.
+function W.cast(spellID, hideGCD)
+  if hideGCD then S.gcdHiddenUntil = now + hideGCD end
   startGCD()
   local s, d = S.gcdStart, S.gcdDur
   S.gcdStart, S.gcdDur = 0, 0
@@ -217,7 +220,10 @@ function W.installGlobals()
   G.IsStealthed = function() return S.stealthed end
   G.GetShapeshiftForm = function() return S.form end
   G.GetSpellCooldown = function(id)
-    if id == 61304 then return S.gcdStart, S.gcdDur end
+    if id == 61304 then
+      if now < (S.gcdHiddenUntil or 0) then return 0, 0 end
+      return S.gcdStart, S.gcdDur
+    end
     return 0, 0
   end
   G.GetSpellInfo = function(id) return "Spell " .. id end

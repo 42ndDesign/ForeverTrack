@@ -1,5 +1,9 @@
 # ForeverTrack
 
+## v1.4.3
+
+- Fixed: a tracking could be turned on right after you cast a spell, and the game then refused it, or the spell you had just pressed was lost. ForeverTrack now waits out the global cooldown of any spell you cast, not just Hunter's Mark and shapeshifts. Auto Shot and wand shots don't count, as they don't trigger the global cooldown.
+
 ## v1.4.2
 
 - Fixed: if the minimap tracking menu hadn't loaded yet when you logged in, ForeverTrack turned nothing on and showed no reminder until your next zone change. It now waits for the menu, for up to about 30 seconds.

@@ -36,6 +36,9 @@ local TYPE_TRACK = { [1] = 1494, [2] = 19879, [3] = 19878, [4] = 19880, [5] = 19
 local TYPE_EN = { [1] = "Beast", [2] = "Dragonkin", [3] = "Demon", [4] = "Elemental",
                   [5] = "Giant", [6] = "Undead", [7] = "Humanoid" }
 local HUNTERS_MARK = { [1130] = true, [14323] = true, [14324] = true, [14325] = true }
+-- Auto-repeating attacks report a cast on every shot but don't trigger the GCD,
+-- so they don't delay tracking casts.
+local AUTO_REPEAT = { [75] = true, [5019] = true } -- Auto Shot, Shoot (wand)
 
 local DEFAULTS = {
   want = {},         -- [key] = true/false, key = "spell:<id>" or "name:<name>"
@@ -235,6 +238,7 @@ local PASS_TIMEOUT = 30   -- give up on a pass after this many seconds
 --   combatOK = {[key]=true} (an in-combat match: may be turned on in combat),
 --   noStealth = {[key]=true} (asked for by a shapeshift: skipped while stealthed) }
 local pass
+local lastCast -- GetTime() of the player's last successful spell, any spell
 local UpdateReminder
 -- Work cut off by combat or a flight path, resumed when it ends:
 local pendingMatch = {}  -- [key] = name: Hunter's Mark matches
@@ -345,9 +349,11 @@ local function StepBody()
   end
   if not todo then FinishPass(blocked and "stopped" or nil); return end
   -- Wait for whichever is later: the GCD as the game reports it, or GCD_FALLBACK
-  -- after the last spell we know of. Right after a cast the game can still report
-  -- the GCD as 0, and casting then would eat the spell we were triggered by.
-  local wait = math.max(GCDRemaining() or 0, (pass.lastSpell or -100) + GCD_FALLBACK - GetTime())
+  -- after the last spell we know of (ours, the trigger's, or any the player cast).
+  -- Right after a cast the game can still report the GCD as 0, and casting then
+  -- would eat the player's spell or be refused.
+  local last = math.max(pass.lastSpell or -100, lastCast or -100)
+  local wait = math.max(GCDRemaining() or 0, last + GCD_FALLBACK - GetTime())
   if wait > 0 or Casting() then
     C_Timer.After(math.max(wait, STEP) + 0.05, Step); return
   end
@@ -919,7 +925,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
 
   if event == "UNIT_SPELLCAST_SUCCEEDED" then
     -- arg1 = unit, arg3 = spell ID
-    if arg1 == "player" and db.markMatch and IsHunter() and IsHuntersMark(arg3) then
+    if arg1 ~= "player" then return end
+    if not (type(arg3) == "number" and not IsSecret(arg3) and AUTO_REPEAT[arg3]) then
+      lastCast = GetTime()
+    end
+    if db.markMatch and IsHunter() and IsHuntersMark(arg3) then
       Match("target", "mark")
     end
   elseif event == "PLAYER_REGEN_DISABLED" then
