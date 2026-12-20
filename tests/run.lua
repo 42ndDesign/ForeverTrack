@@ -622,5 +622,58 @@ test("the login burst of events starts only one retry chain", function()
   eq(W.pendingTimers(), 1, "timers pending")
 end)
 
+---------------------------------------------------------------------------
+-- v1.4: the player's own casts
+---------------------------------------------------------------------------
+test("/ftrack on right after a spell waits out that spell's GCD", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.login()
+  W.cast(133, 1) -- the GCD reads 0 for a second after the cast
+  W.slash("on")
+  W.advance(10)
+  eq(W.state.failedCasts, 0, "casts refused by the GCD")
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+end)
+
+test("a spell cast between two tracking steps delays the next step", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(3)   -- Find Minerals cast, Find Treasure next
+  W.advance(1.5) -- just before the next step
+  W.cast(133, 1)
+  W.advance(10)
+  eq(W.state.failedCasts, 0, "casts refused by the GCD")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+end)
+
+test("another unit's cast doesn't count", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.login()
+  W.fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "cast-guid", 133)
+  local t0 = W.now()
+  W.slash("on")
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals cast at once")
+  eq(W.now(), t0, "time")
+end)
+
+test("hunter: Auto Shot doesn't delay an in-combat Mark switch", function()
+  hunter()
+  ForeverTrackDB.markCombat = true
+  W.setCombat(true)
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(1)
+  W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-guid", 75) -- Auto Shot, off the GCD
+  W.advance(1)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts 2 s after the Mark")
+  W.setCombat(false)
+end)
+
 say(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
