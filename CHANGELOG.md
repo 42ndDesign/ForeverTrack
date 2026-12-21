@@ -1,5 +1,11 @@
 # ForeverTrack
 
+## v1.4.4
+
+- Hunters: switching tracking when you cast Hunter's Mark is now on by default only if you have the Improved Tracking talent. Without it, the type you track doesn't change your damage, so ForeverTrack leaves your tracking alone. You can still turn it on in the options panel or with `/ftrack mark`. Your saved setting is kept if you changed it before.
+- Hunters: a Hunter's Mark switch no longer replaces the Track spell you ticked. Before, it ticked the matched Track spell, so it came back after every death and zone change, and the reminder asked for it. Now the switch lasts until you die. Then your ticked Track spell comes back, or none if you didn't tick one.
+- Hunters: the first Hunter's Mark switch prints a chat line saying how to turn it off.
+
 ## v1.4.3
 
 - Fixed: a tracking could be turned on right after you cast a spell, and the game then refused it, or the spell you had just pressed was lost. ForeverTrack now waits out the global cooldown of any spell you cast, not just Hunter's Mark and shapeshifts. Auto Shot and wand shots don't count, as they don't trigger the global cooldown.

@@ -75,6 +75,12 @@ Each item ships on its own, as it's finished.
 4. ~~**Count the player's own casts.**~~ Done in v1.4.3. Every player `UNIT_SPELLCAST_SUCCEEDED` sets
    `lastCast`, and a tracking cast waits `GCD_FALLBACK` after it. Auto Shot and wand Shoot are skipped: they
    report a cast on every shot but don't trigger the GCD.
+Not planned: **v1.4.4** came from a hunter's one-star review. Hunter's Mark matching is on by default only with
+the Improved Tracking talent (spell 24293, found with `IsPlayerSpell`, not yet checked in game; if that fails
+it reads as no talent and matching stays off unless turned on). A Mark switch sets the session-only `matched`
+instead of ticking the Track spell; `Wanted()` lets it stand in for the ticked one until resurrection or a
+new tick. Saved `markMatch = true` from earlier versions is kept, by choice.
+
 5. **Delay after resurrection**, as an option: an on/off toggle plus a delay in seconds, in the options panel
    and as `/ftrack rezdelay [off | seconds]`. Off keeps today's behaviour (about 1 s after you revive).
    Proposed defaults: off, 10 s when turned on (Always Tracking's value), range 1 to 30 s. Separately, if
@@ -102,9 +108,9 @@ Each item ships on its own, as it's finished.
 
 ## v1.6: hunters and alts
 
-1. **Home track.** Hunter's Mark matching makes the target's type the kept track, and it stays that way. Add
-   an optional default track to restore when combat ends or the marked target dies. Track-o-Matique and
-   Arc Track do this.
+1. **Home track.** Since v1.4.4 a Mark switch no longer ticks the Track spell: the ticked one is the home
+   track and comes back after death. Still to do: optionally restore it sooner, when combat ends or the
+   marked target dies. Track-o-Matique and Arc Track do this.
 2. **Match the unit the Mark went to**, not always `target`, so mouseover and focus macros work.
 3. **Settings for new characters.** Settings are per character only. Add an account-wide default profile or
    `/ftrack copy <character>`. This needs a schema version in the saved variables.

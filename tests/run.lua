@@ -46,12 +46,17 @@ local function druid()
   ForeverTrackDB.want["spell:5225"] = true
 end
 
-local function hunter()
+local IMPROVED_TRACKING = 24293
+
+-- talent: false for a hunter without Improved Tracking (default: has it)
+local function hunter(talent)
   local list = GATHERING()
   list[#list + 1] = { name = "Track Beasts", spellID = 1494, hunter = true }
   list[#list + 1] = { name = "Track Humanoids", spellID = 19883, hunter = true }
   list[#list + 1] = { name = "Track Undead", spellID = 19884, hunter = true }
-  W.reset { class = "HUNTER", trackings = list }
+  local known = {}
+  if talent ~= false then known[IMPROVED_TRACKING] = true end
+  W.reset { class = "HUNTER", trackings = list, known = known }
   W.load()
   W.login()
 end
@@ -267,7 +272,7 @@ end)
 test("hunter: an in-combat Mark switch doesn't let gathering trackings cast in combat", function()
   local list = GATHERING()
   list[#list + 1] = { name = "Track Beasts", spellID = 1494, hunter = true }
-  W.reset { class = "HUNTER", trackings = list }
+  W.reset { class = "HUNTER", trackings = list, known = { [IMPROVED_TRACKING] = true } }
   W.load()
   ForeverTrackDB.markCombat = true
   W.fire("PLAYER_ENTERING_WORLD")
@@ -673,6 +678,143 @@ test("hunter: Auto Shot doesn't delay an in-combat Mark switch", function()
   W.advance(1)
   eq(W.tracking("Track Beasts").active, true, "Track Beasts 2 s after the Mark")
   W.setCombat(false)
+end)
+
+---------------------------------------------------------------------------
+-- v1.4.4: Hunter's Mark matching only by default with Improved Tracking, and
+-- a Mark switch doesn't change what's ticked
+---------------------------------------------------------------------------
+local function die_and_revive()
+  W.state.dead = true
+  for _, t in ipairs(W.state.trackings) do t.active = false end
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.advance(2)
+  W.state.dead = false
+  W.fire("PLAYER_ALIVE")
+  W.advance(15)
+end
+
+local function printedLine(text)
+  for _, line in ipairs(W.printed) do
+    if line:find(text, 1, true) then return true end
+  end
+  return false
+end
+
+test("hunter without Improved Tracking: Hunter's Mark doesn't switch tracking", function()
+  hunter(false)
+  W.state.target = { type = "Beast" }
+  local before = W.state.casts
+  W.cast(1130)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, nil, "Track Beasts")
+  eq(W.state.casts, before, "casts")
+end)
+
+test("hunter without Improved Tracking: /ftrack mark turns matching on", function()
+  hunter(false)
+  W.slash("mark")
+  assert(printedLine("Hunter's Mark matching: ON"), "no ON line: " .. table.concat(W.printed, " | "))
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts")
+end)
+
+test("hunter with Improved Tracking: /ftrack mark turns matching off", function()
+  hunter()
+  W.slash("mark")
+  assert(printedLine("Hunter's Mark matching: OFF"), "no OFF line: " .. table.concat(W.printed, " | "))
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, nil, "Track Beasts")
+end)
+
+test("hunter: /ftrack match from a macro works without Improved Tracking", function()
+  hunter(false)
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.slash("match")
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts")
+end)
+
+test("hunter: a Mark switch doesn't tick the Track spell, so it isn't turned back on", function()
+  hunter()
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts after the Mark")
+  eq(ForeverTrackDB.want["spell:1494"], false, "Track Beasts ticked")
+  die_and_revive()
+  eq(W.tracking("Track Beasts").active, false, "Track Beasts after resurrection")
+  eq(W.reminderShown(), false, "reminder")
+end)
+
+test("hunter: a Mark switch keeps the ticked Track spell, which comes back after death", function()
+  hunter()
+  W.tickInPanel("Track Humanoids")
+  W.advance(5)
+  eq(W.tracking("Track Humanoids").active, true, "Track Humanoids ticked")
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts after the Mark")
+  eq(ForeverTrackDB.want["spell:19883"], true, "Track Humanoids still ticked")
+  eq(W.reminderShown(), false, "reminder while the Mark's tracking is on")
+  -- Zoning keeps the Mark's tracking.
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.tracking("Track Beasts").active, true, "Track Beasts after zoning")
+  -- Death clears tracking; the ticked one comes back.
+  die_and_revive()
+  eq(W.tracking("Track Humanoids").active, true, "Track Humanoids after resurrection")
+  eq(W.tracking("Track Beasts").active, false, "Track Beasts after resurrection")
+end)
+
+test("hunter: a Mark's tracking turned off by hand stays off after zoning", function()
+  hunter()
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  W.tracking("Track Beasts").active = false -- by hand
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  W.advance(2)
+  eq(W.reminderShown(), false, "reminder")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.tracking("Track Beasts").active, false, "Track Beasts after zoning")
+end)
+
+test("hunter: ticking a Track spell after a Mark switch turns it on", function()
+  hunter()
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  W.tickInPanel("Track Undead")
+  W.advance(5)
+  eq(W.tracking("Track Undead").active, true, "Track Undead")
+end)
+
+test("hunter: the first Mark switch says how to turn matching off, once", function()
+  hunter()
+  W.state.target = { type = "Beast" }
+  W.cast(1130)
+  W.advance(5)
+  local function count()
+    local n = 0
+    for _, line in ipairs(W.printed) do
+      if line:find("/ftrack mark", 1, true) then n = n + 1 end
+    end
+    return n
+  end
+  eq(count(), 1, "notice lines after the first switch")
+  W.state.target = { type = "Humanoid" }
+  W.cast(1130)
+  W.advance(5)
+  eq(W.tracking("Track Humanoids").active, true, "Track Humanoids")
+  eq(count(), 1, "notice lines after the second switch")
 end)
 
 say(("\n%d passed, %d failed"):format(passed, failed))

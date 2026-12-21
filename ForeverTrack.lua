@@ -36,6 +36,9 @@ local TYPE_TRACK = { [1] = 1494, [2] = 19879, [3] = 19878, [4] = 19880, [5] = 19
 local TYPE_EN = { [1] = "Beast", [2] = "Dragonkin", [3] = "Demon", [4] = "Elemental",
                   [5] = "Giant", [6] = "Undead", [7] = "Humanoid" }
 local HUNTERS_MARK = { [1130] = true, [14323] = true, [14324] = true, [14325] = true }
+-- Survival talent: more damage to the tracked creature type. One spell in Forever;
+-- its ranks are trait values.
+local IMPROVED_TRACKING = 24293
 -- Auto-repeating attacks report a cast on every shot but don't trigger the GCD,
 -- so they don't delay tracking casts.
 local AUTO_REPEAT = { [75] = true, [5019] = true } -- Auto Shot, Shoot (wand)
@@ -45,7 +48,8 @@ local DEFAULTS = {
   auto = true,       -- re-enable at login, zoning, and after death
   reminder = true,   -- show the "tracking is off" icon
   pausePvP = true,   -- do nothing in battlegrounds and arenas
-  markMatch = true,  -- hunters: switch tracking to the Hunter's Mark target's type
+  -- markMatch (hunters: switch tracking to the Hunter's Mark target's type) has no
+  -- default here: nil means on only with Improved Tracking. See MarkMatchOn.
   markCombat = false,-- also switch in combat (costs a GCD mid-fight)
   formEnable = true, -- druids: turn ticked form-only trackings on after a shapeshift
   debug = false,     -- one chat line per match decision
@@ -65,6 +69,19 @@ end
 local function IsDruid()
   local _, class = UnitClass("player")
   return class == "DRUID"
+end
+
+local function HasImprovedTracking()
+  if IsPlayerSpell then return IsPlayerSpell(IMPROVED_TRACKING) and true or false end
+  if IsSpellKnown then return IsSpellKnown(IMPROVED_TRACKING) and true or false end
+  return false
+end
+
+-- Hunter's Mark matching: the player's choice, else on only with Improved Tracking,
+-- the one reason to care which type you track.
+local function MarkMatchOn()
+  if db.markMatch ~= nil then return db.markMatch end
+  return HasImprovedTracking()
 end
 
 local function Stealthed()
@@ -165,10 +182,23 @@ local function ApplyDefaults(list)
   end
 end
 
+-- The hunter Track spell the last Hunter's Mark switched to, for this life.
+-- A Mark switch doesn't tick it: it stands in for the ticked Track spell until you
+-- die (dying clears tracking, and the ticked one comes back) or tick another.
+local matched
+
+-- What ForeverTrack keeps on: the ticked trackings, with a Mark switch replacing
+-- the ticked hunter Track spell.
+local function Wanted(e)
+  if e.hunterTrack and matched then return e.key == matched end
+  return db.want[e.key] and true or false
+end
+
 -- Hunter Track spells are a radio group: ticking one unticks the others.
 local function SetWant(e, on, list)
   db.want[e.key] = on and true or false
   if on and e.hunterTrack then
+    matched = nil
     for _, o in ipairs(list or Entries()) do
       if o.hunterTrack and o.key ~= e.key then db.want[o.key] = false end
     end
@@ -219,7 +249,7 @@ local RESUMABLE = { combat = true, taxi = true }
 local function Missing()
   local out = {}
   for _, e in ipairs(Entries()) do
-    if db.want[e.key] and not e.active then out[#out + 1] = e end
+    if Wanted(e) and not e.active then out[#out + 1] = e end
   end
   return out
 end
@@ -299,10 +329,11 @@ local function FinishPass(why)
       if why == "stopped" then reason = Blocked(p, key) end
       if e and e.active then
         Debug(name .. ": ON")
-      elseif RESUMABLE[reason] and db.want[key] then
+      elseif RESUMABLE[reason] and key == matched then
         pendingMatch[key] = name
         Debug(name .. (reason == "combat" and ": waiting for combat to end" or ": waiting to land"))
       else
+        if key == matched then matched = nil end -- back to the ticked one
         Debug(name .. ": FAILED (" .. (FAIL_TEXT[reason] or "game refused the change") .. ")")
       end
     end
@@ -338,7 +369,7 @@ local function StepBody()
   -- (combat, stealth) is skipped; if only blocked ones are left, the pass stops.
   local todo, blocked
   for _, e in ipairs(Entries()) do
-    if pass.targets[e.key] and db.want[e.key] and not e.active
+    if pass.targets[e.key] and Wanted(e) and not e.active
         and (pass.tries[e.key] or 0) < MAX_TRIES then
       if Blocked(pass, e.key) then
         blocked = true
@@ -385,7 +416,7 @@ local function EnableWanted(onlyKey, shiftTime)
   ApplyDefaults(list)
   local targets = {}
   for _, e in ipairs(list) do
-    if db.want[e.key] and not e.active and (not onlyKey or e.key == onlyKey) then
+    if Wanted(e) and not e.active and (not onlyKey or e.key == onlyKey) then
       targets[#targets + 1] = e.key
     end
   end
@@ -514,7 +545,8 @@ local function Match(unit, source)
       label, ctype, SpellName(spell) or ("spell " .. spell)))
     return
   end
-  SetWant(e, true, list)
+  -- Not ticked: the switch lasts until you die or tick a Track spell yourself.
+  matched = e.key
   if e.active then
     Debug(("%s: %s -> %s already on, no change"):format(label, ctype, e.name)); return
   end
@@ -524,6 +556,10 @@ local function Match(unit, source)
     Debug(("%s: %s -> already switching to %s"):format(label, ctype, e.name)); return
   end
   Debug(("%s: %s -> switching to %s"):format(label, ctype, e.name))
+  if source == "mark" and not db.markNoticed then
+    db.markNoticed = true
+    Print(("Hunter's Mark: switching to %s. /ftrack mark turns this off."):format(e.name))
+  end
   -- With in-combat switching on, a switch queued just before the pull may finish in the fight.
   QueueMatch(e, list, combat or db.markCombat)
 end
@@ -541,7 +577,7 @@ local function Resume(tries)
   elseif (next(pendingMatch) or next(pendingEnable)) and CanAct() then
     local list = Entries()
     for _, e in ipairs(list) do
-      if pendingMatch[e.key] and db.want[e.key] then
+      if pendingMatch[e.key] and e.key == matched then
         if e.active then Debug(e.name .. ": ON") else QueueMatch(e, list, false) end
       end
     end
@@ -551,7 +587,7 @@ local function Resume(tries)
     local fresh
     for _, e in ipairs(list) do
       local r = resume[e.key]
-      if r and db.want[e.key] and not e.active and not (pass and pass.targets[e.key]) then
+      if r and Wanted(e) and not e.active and not (pass and pass.targets[e.key]) then
         if fresh == nil then fresh = OpenPass() end
         pass.targets[e.key] = true
         pass.noStealth[e.key] = r.noStealth or nil
@@ -563,6 +599,18 @@ local function Resume(tries)
 end
 
 local function HasPending() return next(pendingMatch) ~= nil or next(pendingEnable) ~= nil end
+
+-- The Mark's Track spell went off and isn't being (or waiting to be) turned on:
+-- you switched it off or picked another. Forget the switch, so it isn't turned back on.
+local function DropMatchIfOff()
+  if not matched or pendingMatch[matched] or (pass and pass.targets[matched]) then return end
+  for _, e in ipairs(Entries()) do
+    if e.key == matched then
+      if not e.active then matched = nil end
+      return
+    end
+  end
+end
 
 -- A pending tracking that is on now is done: drop it, so switching it off by
 -- hand later isn't undone at the end of the next fight.
@@ -713,6 +761,8 @@ local function BuildPanel()
   panel.mark = MakeCheck(panel, "Match tracking to Hunter's Mark target",
     "When you cast Hunter's Mark, switch your hunter tracking to the target's type "
     .. "(Beast, Humanoid, ...). Nothing happens, and no extra GCD, if it's already on. "
+    .. "Your ticked Track spell comes back after you die. "
+    .. "On by default if you have the Improved Tracking talent. "
     .. "For a macro, put /ftrack match after any spell.",
     function(v) db.markMatch = v end)
   panel.mark:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 0, -2)
@@ -757,7 +807,7 @@ local function RefreshPanel()
   local hunter = IsHunter()
   local last = panel.pvp
   panel.mark:SetShown(hunter)
-  panel.mark:SetChecked(db.markMatch)
+  panel.mark:SetChecked(MarkMatchOn())
   panel.markCombat:SetShown(hunter)
   panel.markCombat:SetChecked(db.markCombat)
   if hunter then last = panel.markCombat end
@@ -929,7 +979,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     if not (type(arg3) == "number" and not IsSecret(arg3) and AUTO_REPEAT[arg3]) then
       lastCast = GetTime()
     end
-    if db.markMatch and IsHunter() and IsHuntersMark(arg3) then
+    if IsHunter() and IsHuntersMark(arg3) and MarkMatchOn() then
       Match("target", "mark")
     end
   elseif event == "PLAYER_REGEN_DISABLED" then
@@ -943,6 +993,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
   elseif event == "MINIMAP_UPDATE_TRACKING" or event == "PLAYER_REGEN_ENABLED" then
     if event == "MINIMAP_UPDATE_TRACKING" then
       PrunePending()
+      DropMatchIfOff()
       -- The menu loaded while Refresh was waiting for it: run it now.
       if menuTries and NumTrackingTypes() > 0 then Refresh() end
     end
@@ -961,6 +1012,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
       C_Timer.After(1, function() EnableAfterShift(shiftTime) end)
     end
   else
+    -- Dying cleared tracking: the ticked hunter Track spell comes back, not the Mark's.
+    if event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then matched = nil end
     C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 3 or 1, function() Refresh() end)
   end
 end)
@@ -1028,7 +1081,7 @@ SlashCmdList.FOREVERTRACK = function(msg)
     Match(arg ~= "" and arg or "target", "macro")
     return
   elseif cmd == "mark" then
-    db.markMatch = not db.markMatch
+    db.markMatch = not MarkMatchOn()
     Print("Hunter's Mark matching: " .. (db.markMatch and "ON" or "OFF"))
     return
   elseif cmd == "markcombat" then
