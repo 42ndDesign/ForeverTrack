@@ -19,7 +19,7 @@ a loading screen. ForeverTrack turns them back on for you.
 - Gathering trackings are on by default. Class and town trackers are off until you tick them.
 - Respects your choice: if you turn a tracking off yourself, it stays off.
 - Pulsing reminder icon (out of combat only) when a ticked tracking is off. Hover to see which, click to fix, Shift-drag to move.
-- **Hunters:** casting Hunter's Mark switches your tracking to the target's type (Beast, Humanoid, ...). No extra GCD if it's already on. Also works from a macro with `/ftrack match`, and in combat if you turn that on.
+- **Hunters:** with the Improved Tracking talent, casting Hunter's Mark switches your tracking to the target's type (Beast, Humanoid, ...). No extra GCD if it's already on. The switch lasts until you die, then your ticked Track spell comes back. Off by default without the talent; turn it on or off with `/ftrack mark`. Also works from a macro with `/ftrack match`, and in combat if you turn that on.
 - **Druids:** shifting into a form turns on ticked trackings that only exist there (Track Humanoids in Cat Form), not while stealthed. Shift in combat and it happens when the fight ends. Costs a GCD only when one is off; turn it off with `/ftrack form`.
 - Never acts in combat, unless you turn on in-combat Hunter's Mark switching. Works within Forever's addon restrictions.
 - Only shows trackings your character actually has. Settings are saved per character.
@@ -43,7 +43,7 @@ a loading screen. ForeverTrack turns them back on for you.
 | `/ftrack auto` | Toggle auto-enable (off = reminder only) |
 | `/ftrack reminder` | Toggle the reminder icon |
 | `/ftrack pvp` | Toggle pausing in battlegrounds and arenas |
-| `/ftrack mark` | Hunters: toggle matching tracking to the Hunter's Mark target |
+| `/ftrack mark` | Hunters: toggle matching tracking to the Hunter's Mark target (default: on with Improved Tracking) |
 | `/ftrack markcombat` | Hunters: also switch tracking in combat (off by default) |
 | `/ftrack match [unit]` | Hunters: switch tracking to the target's type now (for macros) |
 | `/ftrack form` | Druids: toggle turning form trackings on after a shapeshift |

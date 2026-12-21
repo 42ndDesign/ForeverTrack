@@ -105,6 +105,7 @@ function W.reset(opts)
     failedCasts = 0,  -- SetTracking calls made during the GCD (the game refuses them)
     target = nil,     -- { type = "Beast" }
     menuEmpty = opts.menuEmpty or false, -- the tracking menu hasn't loaded yet
+    known = opts.known or {}, -- [spellID] = true: passives and talents the player has
   }
   W.state = S
   W.printed = {}
@@ -227,6 +228,7 @@ function W.installGlobals()
     return 0, 0
   end
   G.GetSpellInfo = function(id) return "Spell " .. id end
+  G.IsPlayerSpell = function(id) return S.known[id] or false end
   G.C_Spell = nil
   G.C_CreatureInfo = nil
   G.C_EventUtils = nil
