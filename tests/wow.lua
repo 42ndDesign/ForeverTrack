@@ -261,8 +261,13 @@ function W.installGlobals()
         if onGCD() then S.failedCasts = S.failedCasts + 1; return end
         S.casts = S.casts + 1
         startGCD()
-        if t.hunter then
-          for _, o in ipairs(S.trackings) do if o.hunter then o.active = false end end
+        -- Trackings in one group can't be on together: hunter Track spells, and
+        -- Find Herbs with Find Minerals.
+        local g = t.group or (t.hunter and "hunter")
+        if g then
+          for _, o in ipairs(S.trackings) do
+            if (o.group or (o.hunter and "hunter")) == g then o.active = false end
+          end
         end
       end
       t.active = true

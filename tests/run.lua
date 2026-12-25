@@ -28,7 +28,7 @@ end
 
 local GATHERING = function()
   return {
-    { name = "Find Minerals", spellID = 2580 },
+    { name = "Find Minerals", spellID = 2580, group = "gather" },
     { name = "Find Treasure", spellID = 2481 },
     { name = "Flight Master" },
   }
@@ -38,7 +38,7 @@ local CAT = 3
 
 local function druid()
   local list = GATHERING()
-  list[#list + 1] = { name = "Find Herbs", spellID = 2383 }
+  list[#list + 1] = { name = "Find Herbs", spellID = 2383, group = "gather" }
   list[#list + 1] = { name = "Track Humanoids", spellID = 5225, form = CAT }
   W.reset { class = "DRUID", trackings = list }
   W.load()
@@ -815,6 +815,73 @@ test("hunter: the first Mark switch says how to turn matching off, once", functi
   W.advance(5)
   eq(W.tracking("Track Humanoids").active, true, "Track Humanoids")
   eq(count(), 1, "notice lines after the second switch")
+end)
+
+---------------------------------------------------------------------------
+-- v1.4.5: Find Herbs and Find Minerals can't be on together
+
+local function gatherer(want, herbsOn, mineralsOn)
+  local list = GATHERING()
+  list[#list + 1] = { name = "Find Herbs", spellID = 2383, group = "gather" }
+  W.reset { trackings = list }
+  W.tracking("Find Herbs").active = herbsOn
+  W.tracking("Find Minerals").active = mineralsOn
+  if want then _G.ForeverTrackDB = { want = want } end
+  W.load()
+  W.login()
+end
+
+test("herbalist-miner: a new character ticks Find Herbs only, and nothing fights", function()
+  gatherer()
+  local want = ForeverTrackDB.want
+  eq(want["spell:2383"], true, "Find Herbs ticked")
+  eq(want["spell:2580"], false, "Find Minerals ticked")
+  eq(W.tracking("Find Herbs").active, true, "Find Herbs on")
+  eq(W.state.casts, 2, "casts at login (Herbs, Treasure)")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(15)
+  eq(W.state.casts, 2, "casts after zoning")
+end)
+
+test("herbalist-miner: both ticked by an older version keeps the one that's on", function()
+  gatherer({ ["spell:2383"] = true, ["spell:2580"] = true }, true, false)
+  eq(ForeverTrackDB.want["spell:2383"], true, "Find Herbs ticked")
+  eq(ForeverTrackDB.want["spell:2580"], false, "Find Minerals ticked")
+  eq(W.tracking("Find Herbs").active, true, "Find Herbs on")
+end)
+
+test("herbalist-miner: both ticked and neither on keeps Find Minerals", function()
+  gatherer({ ["spell:2383"] = true, ["spell:2580"] = true }, false, false)
+  eq(ForeverTrackDB.want["spell:2383"], false, "Find Herbs ticked")
+  eq(ForeverTrackDB.want["spell:2580"], true, "Find Minerals ticked")
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals on")
+  eq(W.tracking("Find Herbs").active, false, "Find Herbs on")
+end)
+
+test("a miner who learns Herbalism keeps Find Minerals ticked", function()
+  gatherer({ ["spell:2580"] = true, ["spell:2481"] = true }, false, true)
+  eq(ForeverTrackDB.want["spell:2383"], false, "Find Herbs ticked")
+  eq(ForeverTrackDB.want["spell:2580"], true, "Find Minerals ticked")
+end)
+
+test("ticking Find Minerals unticks Find Herbs and switches to it", function()
+  gatherer()
+  W.slash("toggle minerals")
+  W.advance(5)
+  eq(ForeverTrackDB.want["spell:2383"], false, "Find Herbs ticked")
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals on")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(15)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after zoning")
+end)
+
+test("Find Fish isn't ticked by default", function()
+  local list = GATHERING()
+  list[#list + 1] = { name = "Find Fish", spellID = 43308 }
+  W.reset { trackings = list }
+  W.load()
+  W.login()
+  eq(ForeverTrackDB.want["spell:43308"], false, "Find Fish ticked")
 end)
 
 say(("\n%d passed, %d failed"):format(passed, failed))

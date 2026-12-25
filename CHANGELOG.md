@@ -1,5 +1,10 @@
 # ForeverTrack
 
+## v1.4.5
+
+- Fixed: on a character with both Herbalism and Mining, Find Herbs and Find Minerals fought each other. Both were ticked by default, but only one can be on in Forever, so at every login, zone change and resurrection ForeverTrack switched between them several times, which could cost you the spells you pressed meanwhile. Then the reminder asked for whichever one lost. Now only one of them can be ticked, the way hunter Track spells work. If you had both ticked, ForeverTrack keeps the one that's on, or Find Minerals if neither is. A new character with both professions starts with Find Herbs.
+- Find Fish is no longer ticked by default. It doesn't seem to exist in Forever.
+
 ## v1.4.4
 
 - Hunters: switching tracking when you cast Hunter's Mark is now on by default only if you have the Improved Tracking talent. Without it, the type you track doesn't change your damage, so ForeverTrack leaves your tracking alone. You can still turn it on in the options panel or with `/ftrack mark`. Your saved setting is kept if you changed it before.
