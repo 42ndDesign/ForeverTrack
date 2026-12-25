@@ -1,7 +1,7 @@
 -- ForeverTrack: keep the minimap trackings you choose switched on in WoW Forever
 -- (Forever allows several at once), and show a clickable reminder when one is off.
 -- Works with every entry in the minimap tracking menu: gathering (Find Minerals,
--- Herbs, Treasure, Fish), class tracking (Track Beasts, Humanoids, Undead, ...,
+-- Herbs, Treasure), class tracking (Track Beasts, Humanoids, Undead, ...,
 -- Sense Undead/Demons) and town trackers (Flight Master, Mailbox, ...).
 -- Changes happen out of combat only, except the opt-in in-combat Hunter's Mark switch.
 
@@ -12,13 +12,18 @@ local DEFAULT_ON = {
   [2580]  = true, -- Find Minerals
   [2383]  = true, -- Find Herbs
   [2481]  = true, -- Find Treasure (Dwarf)
-  [43308] = true, -- Find Fish
 }
 -- English fallback when an entry carries no spell ID
 local DEFAULT_ON_NAMES = {
-  ["Find Minerals"] = true, ["Find Herbs"] = true,
-  ["Find Treasure"] = true, ["Find Fish"] = true,
+  ["Find Minerals"] = true, ["Find Herbs"] = true, ["Find Treasure"] = true,
 }
+
+-- In Forever, Find Herbs and Find Minerals can't be on together: turning one on
+-- turns the other off. Like the hunter Track spells, they're a radio group.
+local GATHER_GROUP = { [2383] = true, [2580] = true } -- Find Herbs, Find Minerals
+local GATHER_GROUP_EN = { ["Find Herbs"] = 2383, ["Find Minerals"] = 2580 }
+-- Which one to keep when an older version left both ticked and neither is on
+local GATHER_KEEP = 2580 -- Find Minerals
 
 -- Hunter Track spells. In Forever only one of these can be on at a time.
 local HUNTER_TRACK = {
@@ -147,8 +152,22 @@ local function HunterTrackByName(name)
   return hunterTrackNames[name]
 end
 
+local gatherNames
+local function GatherByName(name)
+  if not gatherNames then
+    gatherNames = {}
+    for n, id in pairs(GATHER_GROUP_EN) do gatherNames[n] = id end
+    for id in pairs(GATHER_GROUP) do
+      local n = SpellName(id)
+      if n then gatherNames[n] = id end
+    end
+  end
+  return gatherNames[name]
+end
+
 -- Every entry in the tracking menu:
--- { index, key, name, texture, active, isSpell, spellID, hunterTrack }
+-- { index, key, name, texture, active, isSpell, spellID, hunterTrack, gather, group }
+-- group: "hunter" or "gather" for the trackings of which only one can be on.
 -- Spell trackings come first, then town trackers, each sorted by name.
 local function Entries()
   local list = {}
@@ -157,12 +176,16 @@ local function Entries()
     if name and not IsSecret(name) and not IsSecret(active) then
       if IsSecret(spellID) then spellID = nil end
       local key = (spellID and spellID > 0) and ("spell:" .. spellID) or ("name:" .. name)
+      local hunterTrack = (spellID and HUNTER_TRACK[spellID]) and spellID or HunterTrackByName(name)
+      local gather = (spellID and GATHER_GROUP[spellID]) and spellID or GatherByName(name)
       list[#list + 1] = {
         index = i, key = key, name = name, texture = texture,
         active = active and true or false,
         isSpell = (ttype == "spell") or (spellID ~= nil and spellID > 0),
         spellID = spellID,
-        hunterTrack = (spellID and HUNTER_TRACK[spellID]) and spellID or HunterTrackByName(name),
+        hunterTrack = hunterTrack,
+        gather = gather,
+        group = (hunterTrack and "hunter") or (gather and "gather") or nil,
       }
     end
   end
@@ -173,11 +196,22 @@ local function Entries()
   return list
 end
 
+local function GroupTicked(list, e)
+  for _, o in ipairs(list) do
+    if o.group == e.group and o.key ~= e.key and db.want[o.key] then return true end
+  end
+  return false
+end
+
 -- First time we see an entry, give it a default; afterwards the saved choice wins.
+-- In a group only the first ticked by default stays ticked: a herbalist-miner gets
+-- Find Herbs (first by name), and whichever profession came first keeps its own.
 local function ApplyDefaults(list)
   for _, e in ipairs(list) do
     if db.want[e.key] == nil then
-      db.want[e.key] = (e.spellID and DEFAULT_ON[e.spellID]) or DEFAULT_ON_NAMES[e.name] or false
+      local on = (e.spellID and DEFAULT_ON[e.spellID]) or DEFAULT_ON_NAMES[e.name] or false
+      if on and e.group and GroupTicked(list, e) then on = false end
+      db.want[e.key] = on
     end
   end
 end
@@ -194,32 +228,36 @@ local function Wanted(e)
   return db.want[e.key] and true or false
 end
 
--- Hunter Track spells are a radio group: ticking one unticks the others.
+-- Each group is a radio group: ticking one unticks the others.
 local function SetWant(e, on, list)
   db.want[e.key] = on and true or false
-  if on and e.hunterTrack then
-    matched = nil
+  if on and e.group then
+    if e.hunterTrack then matched = nil end
     for _, o in ipairs(list or Entries()) do
-      if o.hunterTrack and o.key ~= e.key then db.want[o.key] = false end
+      if o.group == e.group and o.key ~= e.key then db.want[o.key] = false end
     end
   end
 end
 
--- Older versions let several hunter Track spells be ticked, and they fought each
--- other. Keep one: the one that's on, else the first by name. Runs once, after
--- the tracking menu has loaded.
-local groupMigrated
-local function MigrateHunterGroup(list)
-  if groupMigrated or #list == 0 then return end
-  groupMigrated = true
-  local ticked = {}
-  for _, e in ipairs(list) do
-    if e.hunterTrack and db.want[e.key] then ticked[#ticked + 1] = e end
+-- Older versions let several trackings of a group be ticked, and they fought each
+-- other. Keep one: the one that's on, else Find Minerals for the gathering pair,
+-- else the first by name. Runs once a session, after the tracking menu has loaded.
+local groupsMigrated
+local function MigrateGroups(list)
+  if groupsMigrated or #list == 0 then return end
+  groupsMigrated = true
+  for _, group in ipairs({ "hunter", "gather" }) do
+    local ticked = {}
+    for _, e in ipairs(list) do
+      if e.group == group and db.want[e.key] then ticked[#ticked + 1] = e end
+    end
+    if #ticked >= 2 then
+      local keep = ticked[1]
+      for _, e in ipairs(ticked) do if e.gather == GATHER_KEEP then keep = e end end
+      for _, e in ipairs(ticked) do if e.active then keep = e; break end end
+      for _, e in ipairs(ticked) do if e ~= keep then db.want[e.key] = false end end
+    end
   end
-  if #ticked < 2 then return end
-  local keep = ticked[1]
-  for _, e in ipairs(ticked) do if e.active then keep = e; break end end
-  for _, e in ipairs(ticked) do if e ~= keep then db.want[e.key] = false end end
 end
 
 -- Battlegrounds and arenas: ForeverTrack stays out of the way (unless the option is off).
@@ -912,7 +950,7 @@ function Refresh(retry)
   end
   menuTries = nil
   ApplyDefaults(list)
-  MigrateHunterGroup(list)
+  MigrateGroups(list)
   if db.auto then EnableAllWanted() end
   UpdateReminder()
 end

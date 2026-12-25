@@ -11,12 +11,14 @@ a loading screen. ForeverTrack turns them back on for you.
 ## Features
 
 - Works with **every tracking in the minimap menu**:
-  - Gathering: Find Minerals, Find Herbs, Find Treasure, Find Fish
+  - Gathering: Find Minerals, Find Herbs, Find Treasure
   - Class: Track Beasts, Humanoids, Undead, Hidden, Elementals, Demons, Giants, Dragonkin, Sense Undead, Sense Demons
   - Town: Flight Master, Mailbox, and the rest
 - Turns ticked trackings on at login, after zoning and after you die. If you're in combat or on a flight path
   at the time, it waits until the fight ends or you land.
 - Gathering trackings are on by default. Class and town trackers are off until you tick them.
+- Find Herbs and Find Minerals can't be on together in Forever, so only one of them can be ticked. A
+  character with both professions starts with Find Herbs. Tick Find Minerals to switch.
 - Respects your choice: if you turn a tracking off yourself, it stays off.
 - Pulsing reminder icon (out of combat only) when a ticked tracking is off. Hover to see which, click to fix, Shift-drag to move.
 - **Hunters:** with the Improved Tracking talent, casting Hunter's Mark switches your tracking to the target's type (Beast, Humanoid, ...). No extra GCD if it's already on. The switch lasts until you die, then your ticked Track spell comes back. Off by default without the talent; turn it on or off with `/ftrack mark`. Also works from a macro with `/ftrack match`, and in combat if you turn that on.
