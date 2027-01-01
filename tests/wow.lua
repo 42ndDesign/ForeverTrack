@@ -106,6 +106,8 @@ function W.reset(opts)
     target = nil,     -- { type = "Beast" }
     menuEmpty = opts.menuEmpty or false, -- the tracking menu hasn't loaded yet
     known = opts.known or {}, -- [spellID] = true: passives and talents the player has
+    instance = opts.instance or "none", -- IsInInstance kind: "none", "pvp", "arena", "party", ...
+    menuReads = 0,    -- GetNumTrackingTypes calls: one per read of the tracking menu
   }
   W.state = S
   W.printed = {}
@@ -162,6 +164,24 @@ function W.setCombat(on)
   W.fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
 end
 
+-- Dying clears every tracking; coming back fires PLAYER_ALIVE (or PLAYER_UNGHOST).
+function W.die()
+  S.dead = true
+  for _, t in ipairs(S.trackings) do t.active = false end
+  W.fire("PLAYER_DEAD")
+  W.fire("MINIMAP_UPDATE_TRACKING")
+end
+function W.revive(event)
+  S.dead = false
+  W.fire(event or "PLAYER_ALIVE")
+end
+
+-- Zone into an instance of this kind ("pvp", "arena", "none", ...).
+function W.zoneTo(kind)
+  S.instance = kind
+  W.fire("ZONE_CHANGED_NEW_AREA")
+end
+
 function W.slash(msg) SlashCmdList.FOREVERTRACK(msg) end
 
 -- Tick (or re-tick) a tracking in the options panel, as a click would.
@@ -216,7 +236,7 @@ function W.installGlobals()
   G.UnitCreatureType = function() return S.target and S.target.type end
   G.UnitCastingInfo = function() return nil end
   G.UnitChannelInfo = function() return nil end
-  G.IsInInstance = function() return false, "none" end
+  G.IsInInstance = function() return S.instance ~= "none", S.instance end
   G.IsShiftKeyDown = function() return false end
   G.IsStealthed = function() return S.stealthed end
   G.GetShapeshiftForm = function() return S.form end
@@ -241,7 +261,7 @@ function W.installGlobals()
     OpenToCategory = function() end,
   }
   G.C_Minimap = {
-    GetNumTrackingTypes = function() return #visible() end,
+    GetNumTrackingTypes = function() S.menuReads = S.menuReads + 1; return #visible() end,
     GetTrackingInfo = function(i)
       local t = visible()[i]
       if not t then return nil end

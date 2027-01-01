@@ -1,5 +1,11 @@
 # ForeverTrack
 
+## v1.4.6
+
+- New option: wait after you come back to life before turning tracking on, so you can eat, drink or buff first. It's off by default. Turn it on in the options panel (the delay is 10 s, and the slider sets 1 to 30 s), or with `/ftrack rezdelay`, `/ftrack rezdelay 15` or `/ftrack rezdelay off`. The reminder stays hidden while it waits. If a fight starts in the meantime, trackings come on when it ends.
+- The reminder no longer shows for a moment after zoning or logging in, before ForeverTrack turns your trackings on.
+- Less work in the background: the burst of events at login or zoning reads the tracking menu once instead of several times, only druids listen for shapeshifts, and hunters' Auto Shot no longer looks up a spell name on every shot.
+
 ## v1.4.5
 
 - Fixed: on a character with both Herbalism and Mining, Find Herbs and Find Minerals fought each other. Both were ticked by default, but only one can be on in Forever, so at every login, zone change and resurrection ForeverTrack switched between them several times, which could cost you the spells you pressed meanwhile. Then the reminder asked for whichever one lost. Now only one of them can be ticked, the way hunter Track spells work. If you had both ticked, ForeverTrack keeps the one that's on, or Find Minerals if neither is. A new character with both professions starts with Find Herbs.

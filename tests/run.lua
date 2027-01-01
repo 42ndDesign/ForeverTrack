@@ -884,5 +884,193 @@ test("Find Fish isn't ticked by default", function()
   eq(ForeverTrackDB.want["spell:43308"], false, "Find Fish ticked")
 end)
 
+---------------------------------------------------------------------------
+-- v1.4.6: optional delay after resurrection (FT-5)
+
+local function anyOn()
+  for _, t in ipairs(W.state.trackings) do if t.active then return true end end
+  return false
+end
+
+test("resurrection: with the delay off, trackings come on right away", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.die()
+  W.advance(30)
+  W.revive()
+  W.advance(4)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure")
+end)
+
+test("resurrection: with the delay on, nothing is cast and no reminder until it's over", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.slash("rezdelay on")
+  eq(ForeverTrackDB.rezDelay, 10, "default delay")
+  W.die()
+  W.advance(30)
+  local before = W.state.casts
+  W.revive("PLAYER_UNGHOST")
+  W.advance(9)
+  eq(W.state.casts, before, "casts during the delay")
+  eq(anyOn(), false, "a tracking on during the delay")
+  eq(W.reminderShown(), false, "reminder during the delay")
+  W.advance(5)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after the delay")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after the delay")
+end)
+
+test("resurrection: a fight starting inside the delay holds trackings until it ends", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.slash("rezdelay 5")
+  W.die()
+  W.advance(30)
+  local before = W.state.casts
+  W.revive()
+  W.advance(3)
+  W.setCombat(true)
+  W.advance(10)
+  eq(W.state.casts, before, "casts in the fight")
+  W.setCombat(false)
+  W.advance(6)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after the fight")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after the fight")
+end)
+
+test("resurrection: zoning during the delay doesn't cut it short", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.slash("rezdelay 10")
+  W.die()
+  W.advance(30)
+  W.revive()
+  W.advance(2)
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(5)
+  eq(anyOn(), false, "a tracking on 7 s after the resurrection")
+  W.advance(6)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after the delay")
+end)
+
+test("/ftrack rezdelay sets, clamps and turns off the delay", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.slash("rezdelay 5")
+  eq(ForeverTrackDB.rezWait, true, "on after a number")
+  eq(ForeverTrackDB.rezDelay, 5, "delay")
+  W.slash("rezdelay 99")
+  eq(ForeverTrackDB.rezDelay, 30, "clamped high")
+  W.slash("rezdelay 0")
+  eq(ForeverTrackDB.rezDelay, 1, "clamped low")
+  W.slash("rezdelay off")
+  eq(ForeverTrackDB.rezWait, false, "off")
+  eq(ForeverTrackDB.rezDelay, 1, "delay kept while off")
+  W.slash("rezdelay")
+  eq(ForeverTrackDB.rezWait, true, "toggled on")
+  W.printed = {}
+  W.slash("rezdelay soon")
+  eq(ForeverTrackDB.rezWait, true, "unchanged after a bad argument")
+  assert(W.printed[1] and W.printed[1]:find("1-30", 1, true), "usage line")
+end)
+
+---------------------------------------------------------------------------
+-- v1.4.6: PvP pause and reminder visibility (FT-7)
+
+test("PvP: nothing is cast and the reminder hides in a battleground; leaving turns trackings on", function()
+  W.reset { trackings = GATHERING(), instance = "pvp" }
+  W.load()
+  W.login()
+  eq(W.state.casts, 0, "casts in the battleground")
+  eq(W.reminderShown(), false, "reminder in the battleground")
+  W.zoneTo("none")
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals after leaving")
+  eq(W.tracking("Find Treasure").active, true, "Find Treasure after leaving")
+end)
+
+test("PvP: arenas pause too, and /ftrack pvp turns the pause off", function()
+  W.reset { trackings = GATHERING(), instance = "arena" }
+  W.load()
+  W.login()
+  eq(W.state.casts, 0, "casts in the arena")
+  W.slash("pvp")
+  W.fire("ZONE_CHANGED_NEW_AREA")
+  W.advance(10)
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals with the pause off")
+end)
+
+test("PvP: dungeons don't pause", function()
+  W.reset { trackings = GATHERING(), instance = "party" }
+  W.load()
+  W.login()
+  eq(W.tracking("Find Minerals").active, true, "Find Minerals in a dungeon")
+end)
+
+test("reminder: hidden in combat and while dead, shown afterwards", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  ForeverTrackDB.auto = false
+  W.login()
+  eq(W.reminderShown(), true, "reminder out of combat")
+  W.setCombat(true)
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  eq(W.reminderShown(), false, "reminder in combat")
+  W.setCombat(false)
+  W.advance(2)
+  eq(W.reminderShown(), true, "reminder after the fight")
+  W.die()
+  eq(W.reminderShown(), false, "reminder while dead")
+  W.revive()
+  W.advance(3)
+  eq(W.reminderShown(), true, "reminder after coming back")
+end)
+
+test("reminder: hidden while a pass turns trackings on, shown only if one is still off", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.fire("PLAYER_ENTERING_WORLD")
+  W.advance(3.2) -- the pass has started: the first tracking is on, the second waits for the GCD
+  eq(W.tracking("Find Minerals").active, true, "first tracking on")
+  eq(W.tracking("Find Treasure").active, nil, "second tracking still off")
+  W.fire("MINIMAP_UPDATE_TRACKING")
+  eq(W.reminderShown(), false, "reminder during the pass")
+  W.advance(10)
+  eq(W.reminderShown(), false, "reminder with everything on")
+end)
+
+---------------------------------------------------------------------------
+-- v1.4.6: less work in the background (FT-8)
+
+test("a burst of events reads the tracking menu no more than one event does", function()
+  local function reads(events)
+    W.reset { trackings = GATHERING() }
+    W.load()
+    W.login()
+    local before = W.state.menuReads
+    for _, e in ipairs(events) do W.fire(e) end
+    W.advance(15)
+    return W.state.menuReads - before
+  end
+  local one = reads({ "PLAYER_ENTERING_WORLD" })
+  local burst = reads({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "SKILL_LINES_CHANGED",
+                        "ZONE_CHANGED_NEW_AREA" })
+  eq(burst, one, "menu reads for the burst")
+end)
+
+test("other classes don't listen for shapeshifts", function()
+  W.reset { trackings = GATHERING() }
+  W.load()
+  W.login()
+  W.shift(1)
+  eq(W.pendingTimers(), 0, "timers after a stance change")
+end)
+
 say(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

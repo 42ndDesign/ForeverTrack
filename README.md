@@ -16,6 +16,8 @@ a loading screen. ForeverTrack turns them back on for you.
   - Town: Flight Master, Mailbox, and the rest
 - Turns ticked trackings on at login, after zoning and after you die. If you're in combat or on a flight path
   at the time, it waits until the fight ends or you land.
+- Optional delay after you come back to life (off by default, 10 s when on), so you can eat, drink or buff
+  first: tick it in the options panel or use `/ftrack rezdelay`.
 - Gathering trackings are on by default. Class and town trackers are off until you tick them.
 - Find Herbs and Find Minerals can't be on together in Forever, so only one of them can be ticked. A
   character with both professions starts with Find Herbs. Tick Find Minerals to switch.
@@ -45,6 +47,7 @@ a loading screen. ForeverTrack turns them back on for you.
 | `/ftrack auto` | Toggle auto-enable (off = reminder only) |
 | `/ftrack reminder` | Toggle the reminder icon |
 | `/ftrack pvp` | Toggle pausing in battlegrounds and arenas |
+| `/ftrack rezdelay [on \| off \| seconds]` | Wait before turning tracking on after you come back to life (1-30 s, default 10 s, off by default) |
 | `/ftrack mark` | Hunters: toggle matching tracking to the Hunter's Mark target (default: on with Improved Tracking) |
 | `/ftrack markcombat` | Hunters: also switch tracking in combat (off by default) |
 | `/ftrack match [unit]` | Hunters: switch tracking to the target's type now (for macros) |

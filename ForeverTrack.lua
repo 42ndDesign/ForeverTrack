@@ -57,24 +57,30 @@ local DEFAULTS = {
   -- default here: nil means on only with Improved Tracking. See MarkMatchOn.
   markCombat = false,-- also switch in combat (costs a GCD mid-fight)
   formEnable = true, -- druids: turn ticked form-only trackings on after a shapeshift
+  rezWait = false,   -- wait rezDelay seconds after coming back to life
+  rezDelay = 10,     -- seconds, REZ_MIN to REZ_MAX
   debug = false,     -- one chat line per match decision
   point = nil,       -- saved reminder position
 }
+
+local REZ_MIN, REZ_MAX = 1, 30
 
 local db
 
 local function Print(msg) print("|cff33ff99ForeverTrack|r: " .. msg) end
 local function Debug(msg) if db and db.debug then Print(msg) end end
 
-local function IsHunter()
-  local _, class = UnitClass("player")
-  return class == "HUNTER"
+local playerClass
+local function PlayerClass()
+  if not playerClass then
+    local _, class = UnitClass("player")
+    playerClass = class -- nil this early: ask again next time
+  end
+  return playerClass
 end
 
-local function IsDruid()
-  local _, class = UnitClass("player")
-  return class == "DRUID"
-end
+local function IsHunter() return PlayerClass() == "HUNTER" end
+local function IsDruid() return PlayerClass() == "DRUID" end
 
 local function HasImprovedTracking()
   if IsPlayerSpell then return IsPlayerSpell(IMPROVED_TRACKING) and true or false end
@@ -660,11 +666,17 @@ local function PrunePending()
 end
 
 local markName
+local notMark = {} -- spell IDs already known not to be Hunter's Mark (Auto Shot, ...)
 local function IsHuntersMark(spellID)
   if type(spellID) ~= "number" or IsSecret(spellID) then return false end
   if HUNTERS_MARK[spellID] then return true end
+  if notMark[spellID] then return false end
   markName = markName or SpellName(1130)
-  return markName ~= nil and SpellName(spellID) == markName
+  if not markName then return false end
+  local name = SpellName(spellID)
+  if name == markName then return true end
+  if name then notMark[spellID] = true end
+  return false
 end
 
 ---------------------------------------------------------------------------
@@ -697,10 +709,13 @@ fade:SetDuration(0.8)
 
 local function HideReminder() reminder:Hide(); pulse:Stop() end
 
+local refreshDue -- set while a Refresh is scheduled (after zoning, login or death)
+
 function UpdateReminder()
-  -- pass: still turning trackings on one by one; Step() calls us when done
+  -- pass: still turning trackings on one by one; Step() calls us when done.
+  -- refreshDue: a Refresh is coming, and it shows the reminder if it's still needed.
   DropDeadPass()
-  if not db or not db.reminder or pass or InCombatLockdown() or UnitIsDeadOrGhost("player")
+  if not db or not db.reminder or pass or refreshDue or InCombatLockdown() or UnitIsDeadOrGhost("player")
       or (UnitOnTaxi and UnitOnTaxi("player")) or InPvPInstance() then
     HideReminder(); return
   end
@@ -766,6 +781,7 @@ local function MakeCheck(parent, label, tooltip, onClick)
   return cb
 end
 
+local RefreshPanel
 local function BuildPanel()
   if panel.built then return end
   panel.built = true
@@ -795,6 +811,29 @@ local function BuildPanel()
     function(v) db.pausePvP = v; UpdateReminder() end)
   panel.pvp:SetPoint("TOPLEFT", panel.rem, "BOTTOMLEFT", 0, -2)
 
+  panel.rez = MakeCheck(panel, "Wait after you come back to life",
+    "After a resurrection or a spirit healer, wait before turning tracking on, "
+    .. "so you can eat, drink or buff first. Off: about 1 s.",
+    function(v) db.rezWait = v; RefreshPanel() end)
+  panel.rez:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 0, -2)
+  local slider = CreateFrame("Slider", nil, panel, "OptionsSliderTemplate")
+  slider:SetPoint("LEFT", panel.rez.label, "RIGHT", 16, 0)
+  slider:SetWidth(140)
+  slider:SetMinMaxValues(REZ_MIN, REZ_MAX)
+  slider:SetValueStep(1)
+  if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+  for _, k in ipairs({ "Low", "High", "Text" }) do
+    if type(slider[k]) == "table" and slider[k].SetText then slider[k]:SetText("") end
+  end
+  slider.value = slider:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  slider.value:SetPoint("LEFT", slider, "RIGHT", 8, 0)
+  slider:SetScript("OnValueChanged", function(self, v)
+    v = math.floor((tonumber(v) or 10) + 0.5)
+    db.rezDelay = math.min(REZ_MAX, math.max(REZ_MIN, v))
+    self.value:SetText(db.rezDelay .. " s")
+  end)
+  panel.rezSlider = slider
+
   -- Hunters only (shown in RefreshPanel)
   panel.mark = MakeCheck(panel, "Match tracking to Hunter's Mark target",
     "When you cast Hunter's Mark, switch your hunter tracking to the target's type "
@@ -803,7 +842,7 @@ local function BuildPanel()
     .. "On by default if you have the Improved Tracking talent. "
     .. "For a macro, put /ftrack match after any spell.",
     function(v) db.markMatch = v end)
-  panel.mark:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 0, -2)
+  panel.mark:SetPoint("TOPLEFT", panel.rez, "BOTTOMLEFT", 0, -2)
   panel.markCombat = MakeCheck(panel, "Also switch in combat",
     "Lets Hunter's Mark and /ftrack match switch tracking during a fight. "
     .. "The switch costs a GCD about 1.5 s after the Mark.",
@@ -817,10 +856,10 @@ local function BuildPanel()
     .. "one is off. In combat, it waits for the fight to end. Skipped while stealthed. "
     .. "Needs automatic tracking on.",
     function(v) db.formEnable = v end)
-  panel.form:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 0, -2)
+  panel.form:SetPoint("TOPLEFT", panel.rez, "BOTTOMLEFT", 0, -2)
 
   local header = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  header:SetPoint("TOPLEFT", panel.pvp, "BOTTOMLEFT", 2, -14)
+  header:SetPoint("TOPLEFT", panel.rez, "BOTTOMLEFT", 2, -14)
   header:SetText("Keep these on:")
   panel.header = header
 
@@ -835,15 +874,20 @@ local function BuildPanel()
   panel.scroll, panel.list = scroll, content
 end
 
-local function RefreshPanel()
+function RefreshPanel()
   if not db then return end
   BuildPanel()
   panel.auto:SetChecked(db.auto)
   panel.rem:SetChecked(db.reminder)
   panel.pvp:SetChecked(db.pausePvP)
+  panel.rez:SetChecked(db.rezWait)
+  panel.rezSlider:SetValue(db.rezDelay)
+  panel.rezSlider.value:SetText(db.rezDelay .. " s")
+  panel.rezSlider:SetShown(db.rezWait)
+  panel.rezSlider.value:SetShown(db.rezWait)
 
   local hunter = IsHunter()
-  local last = panel.pvp
+  local last = panel.rez
   panel.mark:SetShown(hunter)
   panel.mark:SetChecked(MarkMatchOn())
   panel.markCombat:SetShown(hunter)
@@ -955,6 +999,28 @@ function Refresh(retry)
   UpdateReminder()
 end
 
+-- One Refresh for a burst of events: each request pushes the run back to at least
+-- its own delay, so login (3 s) isn't cut short by the zone event (1 s), and a
+-- resurrection delay isn't cut short by zoning.
+local function RefreshWhenDue()
+  if not refreshDue or GetTime() < refreshDue - 0.01 then return end -- a later timer runs it
+  refreshDue = nil
+  Refresh()
+end
+
+local function ScheduleRefresh(delay)
+  local due = GetTime() + delay
+  if refreshDue and refreshDue >= due then return end
+  refreshDue = due
+  C_Timer.After(delay, RefreshWhenDue)
+end
+
+local function RezDelay()
+  if not db.rezWait then return 1 end
+  local d = tonumber(db.rezDelay) or 10
+  return math.min(REZ_MAX, math.max(REZ_MIN, d))
+end
+
 -- v1.0 saved { want = { minerals = bool, treasure = bool } }
 local function Migrate(saved)
   local w = saved.want
@@ -973,7 +1039,7 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("MINIMAP_UPDATE_TRACKING")
 ev:RegisterEvent("SKILL_LINES_CHANGED")
-ev:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+-- UPDATE_SHAPESHIFT_FORM: druids only, registered once the class is known (RegisterClassEvents).
 
 -- Event names differ between clients, and registering an unknown one raises an
 -- error that would stop the rest of this file loading. Register these carefully.
@@ -989,6 +1055,10 @@ if ev.RegisterUnitEvent then
   pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 else
   TryRegister("UNIT_SPELLCAST_SUCCEEDED")
+end
+
+local function RegisterClassEvents()
+  if IsDruid() then ev:RegisterEvent("UPDATE_SHAPESHIFT_FORM") end
 end
 
 ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
@@ -1007,9 +1077,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
       reminder:SetPoint(db.point[1], UIParent, db.point[2], db.point[3], db.point[4])
     end
     RegisterPanel()
+    RegisterClassEvents()
     return
   end
   if not db then return end
+  if event == "PLAYER_ENTERING_WORLD" then RegisterClassEvents() end
 
   if event == "UNIT_SPELLCAST_SUCCEEDED" then
     -- arg1 = unit, arg3 = spell ID
@@ -1051,8 +1123,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     end
   else
     -- Dying cleared tracking: the ticked hunter Track spell comes back, not the Mark's.
-    if event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then matched = nil end
-    C_Timer.After(event == "PLAYER_ENTERING_WORLD" and 3 or 1, function() Refresh() end)
+    local rez = event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST"
+    if rez then matched = nil end
+    ScheduleRefresh(event == "PLAYER_ENTERING_WORLD" and 3 or rez and RezDelay() or 1)
+    if rez and db.rezWait then UpdateReminder() end
   end
 end)
 
@@ -1122,6 +1196,24 @@ SlashCmdList.FOREVERTRACK = function(msg)
     db.markMatch = not MarkMatchOn()
     Print("Hunter's Mark matching: " .. (db.markMatch and "ON" or "OFF"))
     return
+  elseif cmd == "rezdelay" then
+    local n = tonumber(arg)
+    if arg == "off" then
+      db.rezWait = false
+    elseif arg == "on" then
+      db.rezWait = true
+    elseif n then
+      db.rezWait = true
+      db.rezDelay = math.min(REZ_MAX, math.max(REZ_MIN, math.floor(n + 0.5)))
+    elseif arg == "" then
+      db.rezWait = not db.rezWait
+    else
+      Print(("/ftrack rezdelay [on | off | %d-%d seconds]"):format(REZ_MIN, REZ_MAX)); return
+    end
+    Print(db.rezWait and ("After you come back to life, wait %d s before turning tracking on."):format(RezDelay())
+      or "After you come back to life, tracking comes on right away.")
+    if panel:IsVisible() then RefreshPanel() end
+    return
   elseif cmd == "markcombat" then
     db.markCombat = not db.markCombat
     Print("In-combat switching: " .. (db.markCombat and "ON" or "OFF"))
@@ -1140,7 +1232,7 @@ SlashCmdList.FOREVERTRACK = function(msg)
     EnableAllWanted()
   else
     Print("/ftrack (options) | list | toggle <n|name> | on | auto | reminder | pvp"
-      .. " | match [unit] | mark | markcombat | form | debug")
+      .. " | rezdelay [on|off|seconds] | match [unit] | mark | markcombat | form | debug")
     return
   end
   UpdateReminder()
